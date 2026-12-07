@@ -1,0 +1,72 @@
+# Phigros 离线直装修改版 · v2.0.0 重大更新（4.1.0 arm64）
+
+面向 **Phigros 4.1.0（Build 161, `arm64-v8a`）** 的**免 Root、独立共存离线直装修改版**全新重构。本版本彻底废弃旧版架构，采用与 [Phigros Next](https://github.com/yskzctx/phigros-next) 同源的 MIUIX 液态玻璃控制端与原生 ARM64 Hook 引擎，内嵌进独立包名 `com.PigeonGames.Phigros.offline`，断网隔离运行且不覆盖官服本地存档。
+
+---
+
+## v2.0.0 重大更新亮点
+
+- **免 Root / 免 LSPosed 直装共存**
+  - 包名 `com.PigeonGames.Phigros.offline`（应用名 **Phigros 离线版**），已彻底移除 `android.permission.INTERNET` 权限。
+  - 可与官方原版 `com.PigeonGames.Phigros`、独立模块 `com.phigros.next` 同机并存，各自独立读写 PlayerPrefs 存档。
+- **MIUIX 液态玻璃独立控制台 + 局内悬浮窗双协同**
+  - 启动默认进入控制台（支持开启「启动时直进游戏」开关，也可从局内菜单状态页一键「返回独立控制台」）。
+  - 局内支持悬浮球 / 音量键 / 通知栏三种呼出方式、手机/平板双列自适应界面、严格草稿提交机制与一键归位。
+- **全功能游玩辅助与强制结算**
+  - **自动游玩（Autoplay）**：All AP、目标分数、目标准度、全局禁用触摸及自定义规则精准改判。
+  - **判定保护**：保 AP、保 FC、分数线保底（Bad/Miss 护航）。
+  - **强制结算**：自由配置结算分数、准度、P/G/B/M、Max Combo、Early/Late 与结算评级符号。
+- **内置存档直读写管理器**
+  - 无需排队重启游戏，直接在控制台内执行全解锁（保留原成绩）、全谱面 1,072 AP、真实 B27+AP3 目标 RKS 推算、自定义开关修改、本地快照备份与 `.xml` 导入导出。
+- **自制章节 / 多难度自制谱 / 自定义 Note 皮肤包（Phira Respack）**
+  - 支持导入 `.pez`/`.zip`/`.json` 谱面（流式 RPE v3 解析与 `int16_t` 原生音频缓冲，25 万物量高难自制谱亦可秒级加载播放）、单曲 EZ/HD/IN/AT 多难度管理与内置章节编辑。
+  - 支持导入 Phira Note 皮肤包，预览并替换打击音效（Oboe 原生低延迟）与打击特效着色。
+
+---
+
+## 分卷压缩包下载与安装指南（Releases v2.0.0）
+
+由于 GitHub Release 单文件大小限制，完整离线版 APK（约 2.36 GiB）被拆分为 **标准 PKWARE 存储分卷压缩包**。请下载 Release `v2.0.0` 中的全部 4 个文件到**同一目录**：
+
+- `Phigros-Offline-4.1.0-arm64.z01`
+- `Phigros-Offline-4.1.0-arm64.z02`
+- `Phigros-Offline-4.1.0-arm64.zip`
+- `SHA256SUMS.txt`（可选校验文件）
+
+### 手机端（推荐）
+1. 使用 **ZArchiver** 或 **MT 管理器** 进入下载目录（确保 `.z01`、`.z02`、`.zip` 均在同一文件夹且文件名未被浏览器重命名）。
+2. **不要解压 `.z01` 或 `.z02`** —— 直接点击 **`Phigros-Offline-4.1.0-arm64.zip`** 并选择「解压到当前目录」。
+3. 解压得到完整的 `Phigros-Offline-4.1.0-arm64.apk`，核对 SHA-256（可选）后直接点击安装即可。
+
+### 电脑端
+- 使用 **7-Zip** / **WinRAR** / **Bandizip** 右键 **`Phigros-Offline-4.1.0-arm64.zip`** 执行解压，即可得到完整 APK。
+
+---
+
+## 从源码自行构建（Developers Only）
+
+仓库遵守开源边界，**不含**原版游戏的 `assets/`、原生库及签名密钥。请自行准备原版 `Phigros 4.1.0 (161) arm64` APK 与解包资源目录：
+
+1. 编译模块本体以验证双模式代码：
+   ```bash
+   cd phigros-next
+   gradle assembleRelease
+   ```
+2. 编译独立离线壳 APK 并进行去重合并：
+   ```bash
+   # 在 phigros-offline-next/local.properties 配置 sdk.dir 与 phigros.decResDir
+   cd phigros-offline-next
+   gradle assembleRelease
+   python tools/strip_overlap_dex.py --shell-apk <shell.apk> --base-apk <Phigros-4.1.0.apk> --out-dex build/classes3.dex --apktool-jar <apktool.jar>
+   # 设置环境变量 PHIGROS_KEYSTORE_PASSWORD 后运行：
+   python tools/assemble_offline_apk.py --shell-apk <shell.apk> --extra-dex build/classes3.dex --base-apk <Phigros-4.1.0.apk> --out-apk Phigros-Offline-4.1.0-arm64.apk --keystore <keystore.jks> --key-alias <alias>
+   ```
+
+---
+
+## 关联项目与作者
+
+- 独立 LSPosed / Vector 模块仓库：[yskzctx/phigros-next](https://github.com/yskzctx/phigros-next)
+- 作者 QQ：`1710049463`
+- 哔哩哔哩：[UID 3493125223876824](https://space.bilibili.com/3493125223876824)
+- 免责声明见 [DISCLAIMER.md](DISCLAIMER.md) · 开源许可见 [LICENSE](LICENSE)

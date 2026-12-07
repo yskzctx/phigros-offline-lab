@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Top-left translucent outline square -->
+    <path
+        android:pathData="M31,26 L49,26 Q52,26 52,29 L52,47 Q52,50 49,50 L31,50 Q28,50 28,47 L28,29 Q28,26 31,26 Z"
+        android:fillColor="#26FFFFFF"
+        android:strokeColor="#88FFFFFF"
+        android:strokeWidth="2.4" />
+    <!-- Top-right solid tile -->
+    <path
+        android:pathData="M59,26 L77,26 Q80,26 80,29 L80,47 Q80,50 77,50 L59,50 Q56,50 56,47 L56,29 Q56,26 59,26 Z"
+        android:fillColor="#F5FFFFFF" />
+    <!-- Bottom-left solid tile -->
+    <path
+        android:pathData="M31,58 L49,58 Q52,58 52,61 L52,79 Q52,82 49,82 L31,82 Q28,82 28,79 L28,61 Q28,58 31,58 Z"
+        android:fillColor="#F5FFFFFF" />
+    <!-- Bottom-right rhythmic judgement bar accent -->
+    <path
+        android:pathData="M58,67 L78,67 Q80,67 80,69.5 L80,71.5 Q80,74 78,74 L58,74 Q56,74 56,71.5 L56,69.5 Q56,67 58,67 Z"
+        android:fillColor="#CC7CE2FF" />
+</vector>
