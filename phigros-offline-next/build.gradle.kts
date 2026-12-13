@@ -103,7 +103,7 @@ android {
         applicationId = "com.PigeonGames.Phigros.offline"
         minSdk = 26
         targetSdk = 35
-        versionCode = 161
+        versionCode = 162
         versionName = "4.1.0"
         ndk {
             abiFilters += listOf("arm64-v8a")
