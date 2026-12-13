@@ -27,6 +27,7 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.round
 import kotlin.math.roundToInt
@@ -1427,6 +1428,39 @@ object PhiraChartBundleBuilder {
         fpOut[1] = sg.v
     }
 
+    /**
+     * Time-weighted average of the judge-line speed over the tick range [t0, t1].
+     *
+     * Official-format Hold notes store the absolute speed of the hold's tail, and the engine
+     * derives the body length from `holdDuration * speed`. To keep the rendered body at the
+     * same length as the source chart, the stored value has to describe the line speed over the
+     * whole hold rather than only at its head.
+     */
+    private fun averageSpeedOver(speedSegs: List<SpeedSeg>, t0: Double, t1: Double): Double {
+        if (speedSegs.isEmpty()) return 0.0
+        if (t1 <= t0) {
+            val fp = DoubleArray(2)
+            evalFloorPosAndSpeed(speedSegs, t0, 1.0, fp)
+            return fp[1]
+        }
+        var weighted = 0.0
+        var span = 0.0
+        for (sg in speedSegs) {
+            val a = max(sg.st, t0)
+            val b = min(sg.et, t1)
+            if (b <= a) continue
+            val d = b - a
+            weighted += d * sg.v
+            span += d
+        }
+        if (span <= 1e-9) {
+            val fp = DoubleArray(2)
+            evalFloorPosAndSpeed(speedSegs, t0, 1.0, fp)
+            return fp[1]
+        }
+        return weighted / span
+    }
+
     private fun appendNum4(sb: StringBuilder, raw: Double) {
         if (!raw.isFinite()) {
             sb.append('0')
@@ -1587,7 +1621,17 @@ object PhiraChartBundleBuilder {
                 evalFloorPosAndSpeed(speedSegs, tTick.toDouble(), refBpm, fpPair)
                 val rpeNoteSpd = notes.speed[ni].toDouble().coerceIn(0.05, 20.0)
                 val finSpd = if (offType == 3) {
-                    val absSpd = abs(fpPair[1])
+                    // Official-format Hold carries the ABSOLUTE speed of its TAIL
+                    // (the head's scroll factor is always 1). The engine draws the body as
+                    //   tail - head = holdDuration * note.speed
+                    // so the speed must describe the whole hold, not just its head.
+                    // Using the head's line speed shortens the body whenever the line
+                    // speed changes during the hold, leaving a visible gap.
+                    // Official charts write the time-weighted average of the line speed
+                    // across the hold; for constant line speed (the common case) that is
+                    // identical to the head/tail value.
+                    val avgSpd = averageSpeedOver(speedSegs, tTick.toDouble(), (tTick + hTick).toDouble())
+                    val absSpd = abs(avgSpd)
                     val holdBase = if (absSpd in 0.05..50.0) absSpd else 2.2222
                     (holdBase * rpeNoteSpd).coerceIn(0.05, 50.0).toFloat()
                 } else {
