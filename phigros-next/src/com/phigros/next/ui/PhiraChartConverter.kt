@@ -1567,7 +1567,17 @@ object PhiraChartBundleBuilder {
         }
 
         val timeline = buildBpmTimelineFromPairs(bpmRaw)
-        val refBpm = (timeline.first().bpm * 4.0).coerceIn(120.0, 960.0)
+        /* hold-fx: "bpm" in the official Format-3 JSON is the chart's TRUE tempo, not a
+         * tick-resolution knob. Phigros 4.1.0 derives the Hold judgement-effect (particle
+         * trail) cadence from it inside HoldControl.NoteMove (RVA 0x1d85b54): one effect is
+         * spawned every 30 / bpm seconds (60/bpm * 0.5, timer at HoldControl+0x88 accumulating
+         * Time.deltaTime, Object.Instantiate at 0x1d8631c).
+         *
+         * This used to write clamp(firstBpm * 4, 120, 960). A 4x-too-large bpm made that
+         * interval 4x too short, i.e. a self-made chart's Hold trail about four times denser
+         * than any official chart. Official charts store the real tempo (observed 100..210),
+         * giving 0.14..0.30 s between effects. */
+        val refBpm = timeline.first().bpm.coerceIn(30.0, 240.0)
         val sb = StringBuilder(8192)
         val fpPair = DoubleArray(2)
 
