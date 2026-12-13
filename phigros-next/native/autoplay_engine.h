@@ -58,6 +58,48 @@ static int       auto_rand_picked[AUTO_MAX_RULES];
 static uint32_t  auto_rng_state = 0x12345678u;
 static int       auto_force_judge_override = -1;
 
+/* Forced judgment sentinels shared between auto_run_judge() and perfect_hook().
+ *   3 Bad, 4 EarlyGood, 5 LateGood, 6 Good with a randomised direction. */
+#define AUTO_JUDGE_BAD        3
+#define AUTO_JUDGE_EARLY_GOOD 4
+#define AUTO_JUDGE_LATE_GOOD  5
+#define AUTO_JUDGE_PLAIN_GOOD 6
+
+/* Separate RNG stream for the early/late Good coin flip.
+ * auto_rng_state is consumed by auto_eval_rules() for the "random position"
+ * rule type (position == 4); drawing from it here would change which notes
+ * that rule picks, so the coin flip owns its own state and the two streams
+ * stay independent. */
+static uint32_t auto_dir_rng = 0x2545f491u;
+
+static uint32_t auto_dir_xorshift32(void) {
+    uint32_t x = auto_dir_rng ? auto_dir_rng : 0x9e3779b9u;
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    auto_dir_rng = x;
+    return x;
+}
+
+/* Fair coin flip for the Good direction: -1 = early Good, +1 = late Good. */
+static int auto_pick_good_dir(void) {
+    return (auto_dir_xorshift32() & 1u) ? -1 : 1;
+}
+
+/* auto_run_judge() is polled every frame while the note is still in the
+ * future, so the coin flip for a Tap/Hold Good is cached per note: the
+ * direction is drawn once and stays stable until the note is hit. */
+static void *auto_good_dir_note = NULL;
+static int   auto_good_dir_value = 1;
+
+static int auto_good_dir_for(void *note) {
+    if (note && note == auto_good_dir_note) return auto_good_dir_value;
+    int v = auto_pick_good_dir();
+    auto_good_dir_note = note;
+    auto_good_dir_value = v;
+    return v;
+}
+
 static uint32_t auto_xorshift32(void) {
     uint32_t x = auto_rng_state ? auto_rng_state : 0x6d2b79f5u;
     x ^= x << 13;
@@ -114,6 +156,9 @@ static int auto_eval_rules(void *note, void *score, int note_kind) {
         auto_seq_counter = 0;
         memset(auto_rand_picked, 0, sizeof(auto_rand_picked));
         auto_rng_state = ((uint32_t) (uintptr_t) score) ^ (auto_session_gen * 0x9e3779b9u) ^ 0x2468ace1u;
+        /* New run: drop the cached Good direction so the next note draws
+         * fresh even if the game reuses the note pointer. */
+        auto_good_dir_note = NULL;
     } else {
         auto_last_done = done;
     }
@@ -276,7 +321,8 @@ static bool auto_run_judge(void *self, const void *method, fn_note_judge origina
         void *score = *(void **) ((char *) self + 0x20);
         int rule_j = auto_eval_rules(note, score, note_kind);
         int dg = 0;
-        int forced_j = -1;
+        int forced_j = -1;   /* -1 = plain Good (random early/late) */
+        int rule_good = 0;   /* the custom rule asked for a Good on this note */
         if (rule_j >= 0) {
             if (rule_j == 1) {
                 /* Rule = Miss: never inject touch; let note expire into Miss cleanly */
@@ -284,9 +330,14 @@ static bool auto_run_judge(void *self, const void *method, fn_note_judge origina
             }
             if (rule_j == 2 || rule_j == 4 || rule_j == 5) {
                 dg = 1;
-                forced_j = (rule_j == 4) ? 4 : 5;
+                rule_good = 1;
+                /* rule 2 is a plain Good and must not be pinned to one side:
+                 * its direction is decided by the coin flip below. */
+                forced_j = (rule_j == 4) ? AUTO_JUDGE_EARLY_GOOD
+                        : (rule_j == 5) ? AUTO_JUDGE_LATE_GOOD
+                        : -1;
             } else if (rule_j == 3) {
-                forced_j = 3; /* Bad (dispatched cleanly at due_t via perfect_hook) */
+                forced_j = AUTO_JUDGE_BAD; /* Bad (dispatched cleanly at due_t via perfect_hook) */
             }
         } else {
             dg = auto_decide_downgrade(score);
@@ -309,7 +360,18 @@ static bool auto_run_judge(void *self, const void *method, fn_note_judge origina
                     delay = (p_win + g_win) * 0.5f;
                 }
             }
-            if (forced_j == 4) {
+            /* Direction of the Good: EarlyGood is pinned early, LateGood is pinned
+             * late, a plain Good (custom "Good" rule or the target score /
+             * target accuracy downgrade) is a fair 50/50 coin flip. */
+            int dir;
+            if (forced_j == AUTO_JUDGE_EARLY_GOOD) {
+                dir = -1;
+            } else if (forced_j == AUTO_JUDGE_LATE_GOOD) {
+                dir = 1;
+            } else {
+                dir = auto_good_dir_for(note);
+            }
+            if (dir < 0) {
                 hit_t = due_t - delay;
                 if (hit_t < 0.0f) hit_t = 0.0f;
             } else {
@@ -326,8 +388,11 @@ static bool auto_run_judge(void *self, const void *method, fn_note_judge origina
             *u8_at(self, 0x8d) = 0;  /* missed = false */
         }
 
-        if (forced_j == 3 || ((forced_j == 4 || forced_j == 5) && (note_kind == 1 || note_kind == 2))) {
-            auto_force_judge_override = forced_j;
+        if (forced_j == AUTO_JUDGE_BAD
+            || ((forced_j == AUTO_JUDGE_EARLY_GOOD || forced_j == AUTO_JUDGE_LATE_GOOD || rule_good)
+                && (note_kind == 1 || note_kind == 2))) {
+            /* Note: this must assign the shared override, not a local copy. */
+            auto_force_judge_override = (forced_j == -1) ? AUTO_JUDGE_PLAIN_GOOD : forced_j;
         } else {
             auto_force_judge_override = -1;
         }
@@ -335,6 +400,9 @@ static bool auto_run_judge(void *self, const void *method, fn_note_judge origina
         bool res = original(self, method);
         *f32_at(progress, 0x90) = now_t;
         auto_force_judge_override = -1;
+        /* The note is judged: drop the cached direction so the next note gets
+         * a fresh draw even when the game reuses the note pointer. */
+        auto_good_dir_note = NULL;
         return res;
     }
 
@@ -370,17 +438,28 @@ static void perfect_hook(void *score, float code, float time, Vec3 pos, bool hol
         skin_prepare_hitfx_prefab(il2cpp_base, *(void **) ((char *) score + 0x20), true);
     }
     int ov = auto_force_judge_override;
-    if (ov == 3) {
+    if (ov == AUTO_JUDGE_BAD) {
         auto_force_judge_override = -1;
         bad_original(score, code, 0.f, NULL);
         return;
     }
-    if (ov == 4 || ov == 5) {
+    if (ov == AUTO_JUDGE_EARLY_GOOD || ov == AUTO_JUDGE_LATE_GOOD || ov == AUTO_JUDGE_PLAIN_GOOD) {
         auto_force_judge_override = -1;
         if (score && il2cpp_base && atomic_load_explicit(&skin_visual_active, memory_order_relaxed)) {
             skin_prepare_hitfx_prefab(il2cpp_base, *(void **) ((char *) score + 0x28), false);
         }
-        good_original(score, code, (ov == 4) ? -0.12f : 0.12f, pos, hold, NULL);
+        /* EarlyGood is pinned early, LateGood is pinned late, a plain Good is
+         * a fair coin flip.  The sign of the time handed to the game decides
+         * the early/late tally the game records. */
+        float t;
+        if (ov == AUTO_JUDGE_EARLY_GOOD) {
+            t = -0.12f;
+        } else if (ov == AUTO_JUDGE_LATE_GOOD) {
+            t = 0.12f;
+        } else {
+            t = (auto_pick_good_dir() < 0) ? -0.12f : 0.12f;
+        }
+        good_original(score, code, t, pos, hold, NULL);
         return;
     }
     /* For Drag/Flick in Target Score/Accuracy mode, convert Perfect -> Good cleanly when pacing down */
@@ -390,7 +469,10 @@ static void perfect_hook(void *score, float code, float time, Vec3 pos, bool hol
         if (il2cpp_base && atomic_load_explicit(&skin_visual_active, memory_order_relaxed)) {
             skin_prepare_hitfx_prefab(il2cpp_base, *(void **) ((char *) score + 0x28), false);
         }
-        good_original(score, code, 0.12f, pos, hold, NULL);
+        /* Same randomised direction as the Tap/Hold Good path: a plain Good
+         * is early or late with a 50/50 chance. */
+        float t = (auto_pick_good_dir() < 0) ? -0.12f : 0.12f;
+        good_original(score, code, t, pos, hold, NULL);
         return;
     }
     perfect_original(score, code, time, pos, hold, method);

@@ -110,6 +110,7 @@ static const unsigned long bad_rva = 0x1d89dcc;
 
 typedef struct {
     int combo;
+    int max_combo;
     uint8_t is_ap;
     uint8_t is_fc;
     int early;
@@ -119,6 +120,7 @@ typedef struct {
 static inline ScoreSnap snapshot_score(void *score) {
     ScoreSnap s;
     s.combo = *i32_at(score, SC_COMBO);
+    s.max_combo = *i32_at(score, SC_MAX_COMBO);
     s.is_ap = *u8_at(score, SC_IS_AP);
     s.is_fc = *u8_at(score, SC_IS_FC);
     s.early = *i32_at(score, SC_EARLY);
@@ -128,14 +130,20 @@ static inline ScoreSnap snapshot_score(void *score) {
 
 static inline void maybe_promote(void *score, int incoming, int kind, const ScoreSnap *prev) {
     int floor = atomic_load_explicit(&guard_floor, memory_order_relaxed);
+    /* Note count of the level: the score floor is an absolute final score and
+     * can only be evaluated against the real Phigros formula when N is known. */
+    void *level = *(void **) ((char *) score + 0x30);
+    int total_notes = level ? *i32_at(level, 0x2c) : 0;
+    if (total_notes < 0) total_notes = 0;
     if (apply_score_promotion(
-            kind, floor, incoming,
+            kind, floor, total_notes, incoming,
             i32_at(score, SC_PERFECT), i32_at(score, SC_GOOD),
             i32_at(score, SC_BAD), i32_at(score, SC_MISS),
             i32_at(score, SC_COMBO), i32_at(score, SC_MAX_COMBO),
             u8_at(score, SC_IS_AP), u8_at(score, SC_IS_FC),
             i32_at(score, SC_EARLY), i32_at(score, SC_LATE),
-            prev->combo, prev->is_ap, prev->is_fc, prev->early, prev->late)) {
+            prev->combo, prev->max_combo, prev->is_ap, prev->is_fc,
+            prev->early, prev->late)) {
         atomic_fetch_add_explicit(&rewritten, 1, memory_order_relaxed);
     }
 }
@@ -145,13 +153,16 @@ static void good_hook(void *score, float code, float time, Vec3 position, bool h
         skin_prepare_hitfx_prefab(il2cpp_base, *(void **) ((char *) score + 0x28), false);
     }
     int kind = atomic_load_explicit(&guard_kind, memory_order_relaxed);
-    if (__builtin_expect(kind != 1 || !score, 1)) {
-        /* Only AP mode (kind == 1) promotes Good; FC & score-floor leave Good untouched. */
+    if (__builtin_expect(kind == 0 || !score, 1)) {
+        /* Protection off: the Good stays exactly as the player hit it. */
         good_original(score, code, time, position, hold, method);
         return;
     }
     ScoreSnap prev = snapshot_score(score);
     good_original(score, code, time, position, hold, method);
+    /* AP promotes every Good to Perfect; the score floor promotes a Good to
+     * Perfect only while the run still needs more Perfect notes to reach the
+     * floor; FC leaves the Good alone (the real hand-feel is preserved). */
     maybe_promote(score, 1, kind, &prev);
 }
 
