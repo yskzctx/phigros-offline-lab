@@ -239,7 +239,7 @@ fun PhigrosApp() {
                         )
                         PhigrosRoute.About -> AboutGradientScreen(
                             appName = if (Store.EMBEDDED_OFFLINE_MODE) "Phigros 离线版" else "Phigros Next",
-                            versionText = "v1.0.0 · 4.1.0 (161)",
+                            versionText = "v1.0.1 · 4.1.0 (161)",
                             tagline = if (Store.EMBEDDED_OFFLINE_MODE) "独立离线修改版 · MIUIX 液态玻璃架构" else "独立模块控制端 · MIUIX 液态玻璃架构",
                             accentStart = Color(0xFF7B2D78),
                             accentEnd = Color(0xFF4B6AD4),
@@ -253,7 +253,7 @@ fun PhigrosApp() {
                                     onClick = { openExternalUrlOrCopy(context, "https://github.com/yskzctx/phigros-next", "项目仓库地址") }
                                 ),
                                 AboutItemSpec(
-                                    title = "v1.0.0 版本更新说明",
+                                    title = "v1.0.1 版本更新说明",
                                     summary = "查看首个正式版本的全部功能与架构亮点",
                                     onClick = { showChangelogDialog = true }
                                 ),
@@ -406,21 +406,53 @@ fun PhigrosApp() {
             }
         }
 
-        // v1.0.0 Release Notes Dialog
+        // Release Notes Dialog
         WindowDialog(
             show = showChangelogDialog,
-            title = "Phigros Next v1.0.0 · 首个正式版更新说明",
+            title = "Phigros Next v1.0.1 · 版本更新说明",
             summary = "适配 Phigros 4.1.0 arm64 (Build 161) · 全新独立模块架构",
             onDismissRequest = { showChangelogDialog = false }
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 360.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 360.dp)
+                        .weight(1f, fill = false)
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    Text(
+                        "v1.0.1",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MiuixTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        "• 修复判定规则「保存后消失」：在游戏内浮窗添加的自定义判定规则，之前只写进了游戏进程的私有配置，重新读取时没有同步回来，导致规则看不见（但实际仍然生效），并且再添加一条保存会覆盖掉原有的规则。现在判定规则与其它游戏内设置一样会被正确读取与合并。",
+                        fontSize = 13.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    )
+                    Text(
+                        "• 修复游戏内偶发卡死：游戏主线程与后台同步线程共用一把锁，而主线程在持锁状态下创建 Unity 纹理与精灵（耗时操作），会被后台线程阻塞。现在改为「锁内只读取数据、锁外创建 Unity 对象」，主线程不再等待后台锁。",
+                        fontSize = 13.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    )
+                    Text(
+                        "• 开启 largeHeap：放宽 256 MB 的 Java 堆上限，降低低端机上因内存不足被系统杀死的概率。",
+                        fontSize = 13.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    )
+                    Text(
+                        "v1.0.0",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MiuixTheme.colorScheme.onSurface
+                    )
                     Text(
                         "• 双端协同菜单：内置 Native + Xposed / Zygisk 呼出浮窗（通知栏触发、侧边条、双击状态栏等），支持透明度与横竖屏布局记忆。",
                         fontSize = 13.sp,
@@ -526,7 +558,7 @@ private fun PhigrosMainShell(
 
     val targetPkg = if (Store.EMBEDDED_OFFLINE_MODE) context.packageName else PHIGROS_PKG
     val targetState = remember { SystemDiagnostics.inspectTarget(context, targetPkg, PHIGROS_CODE) }
-    val deviceInfo = remember { SystemDiagnostics.collectDeviceInfo("v1.0.0 (Phigros 4.1.0 · 161)") }
+    val deviceInfo = remember { SystemDiagnostics.collectDeviceInfo("v1.0.1 (Phigros 4.1.0 · 161)") }
 
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { PHIGROS_TABS.size })
     val pagerSpring = remember { spring<Float>(dampingRatio = 0.86f, stiffness = 360f) }

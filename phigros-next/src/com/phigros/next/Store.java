@@ -148,6 +148,7 @@ public final class Store {
             mod.autoTargetScore = local.autoTargetScore;
             mod.autoTargetAcc = local.autoTargetAcc;
             mod.autoBlockTouch = local.autoBlockTouch;
+            mod.judgeRules = local.judgeRules;
             mod.kind = local.kind;
             mod.floor = local.floor;
             mod.forceOn = local.forceOn;

@@ -954,21 +954,47 @@ static void ch_patch_game_info(uintptr_t base, void *gi) {
     pthread_mutex_unlock(&ch_lock);
 }
 
-static void *ch_find_or_create_cover_locked(uintptr_t base, const char *exactKey) {
+/*
+ * Look up a cover by key.
+ *
+ * Returns:
+ *   - a live cached sprite: use it directly.
+ *   - NULL with *outPending set: the caller must build the Unity objects OUTSIDE ch_lock
+ *     (via skin_create_tex/skin_create_sprite), then publish the result back under the lock.
+ *
+ * skin_create_tex/skin_create_sprite are Unity API calls that can take milliseconds. They
+ * must never run while ch_lock is held: the Unity main thread reaches this code from the
+ * image-loader hook, and the background chapter-sync thread needs the same lock, so the main
+ * thread would block on a futex and the game would freeze.
+ */
+static void *ch_find_or_create_cover_locked(uintptr_t base, const char *exactKey,
+                                            SkinSlotData *outPending, char *outKey, size_t outKeyCap) {
+    (void) base;
+    if (outPending) memset(outPending, 0, sizeof(*outPending));
+    if (outKey && outKeyCap > 0) outKey[0] = '\0';
     if (!exactKey || !exactKey[0]) return NULL;
     for (int i = 0; i < ch_cover_count; i++) {
         if (strcmp(ch_covers[i].key, exactKey) == 0) {
             if (ch_covers[i].cached_sprite && skin_unity_obj_alive(ch_covers[i].cached_sprite)) {
                 return ch_covers[i].cached_sprite;
             }
-            SkinSlotData slot = { ch_covers[i].rgba, ch_covers[i].w, ch_covers[i].h, ch_covers[i].w, 1 };
-            void *tex = skin_create_tex(base, &slot);
-            if (tex) {
-                void *sp = skin_create_sprite(base, tex, 0.f, 0.f, (float) slot.w, (float) slot.h, 0.5f, 0.5f, 100.f);
-                ch_covers[i].cached_sprite = sp;
-                return sp;
+            if (outPending && ch_covers[i].rgba && ch_covers[i].w > 0 && ch_covers[i].h > 0) {
+                /* Copy the pixels while the lock is held; the caller frees them after the build. */
+                size_t bytes = (size_t) ch_covers[i].w * (size_t) ch_covers[i].h * 4;
+                uint8_t *copy = (uint8_t *) malloc(bytes);
+                if (copy) {
+                    memcpy(copy, ch_covers[i].rgba, bytes);
+                    outPending->rgba = copy;
+                    outPending->w = ch_covers[i].w;
+                    outPending->h = ch_covers[i].h;
+                    outPending->raw_w = ch_covers[i].w;
+                    outPending->sample_size = 1;
+                    if (outKey && outKeyCap > 0) {
+                        snprintf(outKey, outKeyCap, "%s", ch_covers[i].key);
+                    }
+                }
             }
-            break;
+            return NULL;
         }
     }
     return NULL;
@@ -1004,10 +1030,20 @@ static void *ch_get_or_build_cover_sprite(uintptr_t base, const char *rawKey) {
         snprintf(lookupKey, sizeof(lookupKey), "%s", tok);
     }
 
+    /*
+     * Phase 1 (under ch_lock): resolve which cover key applies and snapshot its pixels.
+     * No Unity API call happens here.
+     */
+    char pendingKey[192];
+    SkinSlotData pending;
+    memset(&pending, 0, sizeof(pending));
+    pendingKey[0] = '\0';
+
     pthread_mutex_lock(&ch_lock);
-    void *found = ch_find_or_create_cover_locked(base, lookupKey);
+    void *found = ch_find_or_create_cover_locked(base, lookupKey, &pending, pendingKey, sizeof(pendingKey));
     if (!found && strcmp(lookupKey, tok) != 0) {
-        found = ch_find_or_create_cover_locked(base, tok);
+        free(pending.rgba); pending.rgba = NULL; /* drop the previous candidate */
+        found = ch_find_or_create_cover_locked(base, tok, &pending, pendingKey, sizeof(pendingKey));
     }
 
     /* If a custom chapter has no dedicated cover image, fall back to its first custom song's cover. */
@@ -1021,12 +1057,40 @@ static void *ch_get_or_build_cover_sprite(uintptr_t base, const char *rawKey) {
                 if (!sid || strncmp(sid, "PNX_SONG_", 9) != 0) continue;
                 char songCoverKey[192];
                 snprintf(songCoverKey, sizeof(songCoverKey), "PNX_COVER_SONG_%s", sid + 9);
-                found = ch_find_or_create_cover_locked(base, songCoverKey);
+                free(pending.rgba); pending.rgba = NULL; /* drop the previous candidate */
+                found = ch_find_or_create_cover_locked(base, songCoverKey, &pending, pendingKey, sizeof(pendingKey));
                 if (found) break;
             }
             break;
         }
     }
+    pthread_mutex_unlock(&ch_lock);
+
+    /*
+     * Phase 2 (no lock held): build the Unity texture/sprite. These calls are slow, and
+     * running them under ch_lock used to block the Unity main thread behind the background
+     * chapter-sync thread -> visible freeze (futex wait) in the game.
+     */
+    if (!found && pending.rgba) {
+        void *tex = skin_create_tex(base, &pending);
+        if (tex) {
+            found = skin_create_sprite(base, tex, 0.f, 0.f, (float) pending.w, (float) pending.h, 0.5f, 0.5f, 100.f);
+            if (found) {
+                /* Publish the cached sprite so later lookups are instant. */
+                pthread_mutex_lock(&ch_lock);
+                for (int i = 0; i < ch_cover_count; i++) {
+                    if (strcmp(ch_covers[i].key, pendingKey) == 0) {
+                        ch_covers[i].cached_sprite = found;
+                        break;
+                    }
+                }
+                pthread_mutex_unlock(&ch_lock);
+            }
+        }
+    }
+    /* Always release the snapshot, even when a later lookup key already produced a sprite. */
+    free(pending.rgba);
+    pending.rgba = NULL;
 
     /* Fallback: crisp 64x64 deep-indigo gradient placeholder if neither chapter nor songs have covers */
     if (!found) {
@@ -1048,7 +1112,6 @@ static void *ch_get_or_build_cover_sprite(uintptr_t base, const char *rawKey) {
         }
         found = fallback_sp;
     }
-    pthread_mutex_unlock(&ch_lock);
     return found;
 }
 

@@ -9,6 +9,7 @@
         <package android:name="com.PigeonGames.Phigros" />
     </queries>
     <application
+        android:largeHeap="true"
         android:label="Phigros Next"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
