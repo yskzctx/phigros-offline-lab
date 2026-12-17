@@ -239,7 +239,7 @@ fun PhigrosApp() {
                         )
                         PhigrosRoute.About -> AboutGradientScreen(
                             appName = if (Store.EMBEDDED_OFFLINE_MODE) "Phigros 离线版" else "Phigros Next",
-                            versionText = "v1.0.1 · 4.1.0 (161)",
+                            versionText = "v2.0.3 · 4.1.0 (161)",
                             tagline = if (Store.EMBEDDED_OFFLINE_MODE) "独立离线修改版 · MIUIX 液态玻璃架构" else "独立模块控制端 · MIUIX 液态玻璃架构",
                             accentStart = Color(0xFF7B2D78),
                             accentEnd = Color(0xFF4B6AD4),
@@ -253,7 +253,7 @@ fun PhigrosApp() {
                                     onClick = { openExternalUrlOrCopy(context, "https://github.com/yskzctx/phigros-next", "项目仓库地址") }
                                 ),
                                 AboutItemSpec(
-                                    title = "v1.0.1 版本更新说明",
+                                    title = "v2.0.3 版本更新说明",
                                     summary = "查看首个正式版本的全部功能与架构亮点",
                                     onClick = { showChangelogDialog = true }
                                 ),
@@ -409,8 +409,8 @@ fun PhigrosApp() {
         // Release Notes Dialog
         WindowDialog(
             show = showChangelogDialog,
-            title = "Phigros Next v1.0.1 · 版本更新说明",
-            summary = "适配 Phigros 4.1.0 arm64 (Build 161) · 全新独立模块架构",
+            title = "Phigros 离线版 v2.0.3 · 版本更新说明",
+            summary = "当前版本：v2.0.3 (Build 162) · Phigros 4.1.0 (Build 161)",
             onDismissRequest = { showChangelogDialog = false }
         ) {
             Column(
@@ -426,6 +426,17 @@ fun PhigrosApp() {
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    Text(
+                        "v2.0.3",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MiuixTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        "• 对齐版本信息：About、设备诊断和游戏内状态栏统一显示离线版 v2.0.3 (Build 162)，并单独标注目标游戏 Phigros 4.1.0 (Build 161)。",
+                        fontSize = 13.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    )
                     Text(
                         "v1.0.1",
                         fontSize = 15.sp,
@@ -558,7 +569,7 @@ private fun PhigrosMainShell(
 
     val targetPkg = if (Store.EMBEDDED_OFFLINE_MODE) context.packageName else PHIGROS_PKG
     val targetState = remember { SystemDiagnostics.inspectTarget(context, targetPkg, PHIGROS_CODE) }
-    val deviceInfo = remember { SystemDiagnostics.collectDeviceInfo("v1.0.1 (Phigros 4.1.0 · 161)") }
+    val deviceInfo = remember { SystemDiagnostics.collectDeviceInfo("v2.0.3 (Build 162; Phigros 4.1.0 · 161)") }
 
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { PHIGROS_TABS.size })
     val pagerSpring = remember { spring<Float>(dampingRatio = 0.86f, stiffness = 360f) }
