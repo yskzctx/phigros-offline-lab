@@ -13,14 +13,24 @@
  *                  evaluated with the real Phigros formula
  *                    score = 900000 * acc + 100000 * maxCombo / N
  *                    acc   = (perfect + 0.65 * good) / N
- *                  (N = the note count of the level) - never with a per-note
- *                  ratio - so the number the user types is the number the run
- *                  has to reach.
- *                  A Bad/Miss is rescued to Good (the cheapest rescue) and to
- *                  Perfect while the run does not yet hold enough Perfect
- *                  notes to carry the floor.  A Good is promoted to Perfect
- *                  for the same reason, otherwise the floor could never be
- *                  reached on a run that is mostly Good.
+ *                  (N = the note count of the level).
+ *
+ *                  Progressive protection (never silently turns a low floor
+ *                  into FC protection):
+ *                    - While keeping the incoming note still leaves plenty of
+ *                      headroom above `floor` (`max_score_keep - floor > zone`),
+ *                      do NOT intervene at all (real Good/Bad/Miss stand).
+ *                    - As the remaining headroom shrinks inside `zone`, Bad/Miss
+ *                      are soft-rescued with a smooth quadratic ramp
+ *                        p = ((zone - slack) / zone)^2
+ *                      so rescues start rare and ramp up smoothly as the run
+ *                      gets closer to losing the target score. Goods stay Good
+ *                      throughout the soft zone.
+ *                    - Once keeping the incoming note would make `floor`
+ *                      mathematically unreachable (`max_score_keep < floor`),
+ *                      hard-rescue (100%): choose Good if Bad/Miss -> Good still
+ *                      keeps `floor` reachable, otherwise Perfect.
+ *
  * The counts are the tallies after the game has already recorded this note.
  *
  * The blue (FC) and gold (Phi) lines are derived from the judgement counts,
@@ -41,6 +51,13 @@
 /* Score one Perfect is worth over a Good: 900000 * 0.35. */
 #define POLICY_SCORE_PERFECT_OVER_GOOD 315000
 
+/* Soft-zone sizing for progressive score-floor protection:
+ * 30% of the chart's headroom budget (1000000 - floor), capped at 200000 so a
+ * low floor such as 200k leaves normal play untouched until max achievable
+ * score drops into 200k..400k. */
+#define POLICY_SOFT_ZONE_PCT 30
+#define POLICY_SOFT_ZONE_CAP 200000
+
 /* Final score of a finished run:
  *   (900000 * (1000*perfect + 650*good) + 100000 * 1000 * maxCombo) / (1000*N) */
 static inline long long policy_score(int perfect, int good, int max_combo, int total_notes) {
@@ -52,96 +69,177 @@ static inline long long policy_score(int perfect, int good, int max_combo, int t
     return s / (1000LL * (long long) total_notes);
 }
 
-/* Number of Perfect notes the run needs so that the final score reaches
- * `floor`, given the combo the run is going to reach.
- *
- * While the score floor guard is active every Bad/Miss is rescued to at least
- * Good, so a finished run holds p Perfect and (N - p) Good notes and
- *     score = 585000 + 315000 * p / N + 100000 * combo_end / N
- * `combo_end` is the largest combo the run can still reach. */
-static inline int policy_required_perfects(int floor, int total_notes, long long combo_end) {
-    if (floor <= 0 || total_notes < 1) return 0;
-    long long need = (long long) (floor - POLICY_SCORE_GOOD_BASE) * (long long) total_notes
-                   - (long long) POLICY_SCORE_COMBO * combo_end;
-    if (need <= 0) return 0;
-    long long req = (need + POLICY_SCORE_PERFECT_OVER_GOOD - 1) / POLICY_SCORE_PERFECT_OVER_GOOD;
-    if (req > total_notes) req = total_notes;   /* beyond N the floor is unreachable */
-    return (int) req;
+/* Maximum final score still achievable if the player hits Perfect on all
+ * remaining notes, given the current (already updated) counts and combo. */
+static inline long long policy_max_achievable_score(
+        int perfect, int good, int cur_combo, int cur_max_combo, int remaining, int total_notes) {
+    if (remaining < 0) remaining = 0;
+    if (cur_combo < 0) cur_combo = 0;
+    if (cur_max_combo < 0) cur_max_combo = 0;
+    long long best_combo = (long long) cur_combo + (long long) remaining;
+    if (best_combo > total_notes) best_combo = total_notes;
+    if (cur_max_combo > best_combo) best_combo = cur_max_combo;
+    return policy_score(perfect + remaining, good, (int) best_combo, total_notes);
 }
 
-/* Decide how far an incoming note has to be promoted so the final score can
- * still reach `floor`.
+/* Soft-zone width (in score points) for a given floor (1..1000000). */
+static inline long long policy_soft_zone(int floor) {
+    if (floor >= 1000000) return 0;
+    if (floor < 1) floor = 1;
+    long long budget = 1000000LL - (long long) floor;
+    long long zone = (budget * POLICY_SOFT_ZONE_PCT) / 100LL;
+    if (zone > POLICY_SOFT_ZONE_CAP) zone = POLICY_SOFT_ZONE_CAP;
+    if (zone < 0) zone = 0;
+    return zone;
+}
+
+/* Rescue probability in basis points (0..10000) for a given `slack >= 0`.
+ * Returns 0 outside the soft zone, and ramps quadratically toward 10000 as
+ * `slack` approaches 0. */
+static inline int policy_soft_rescue_bps(int floor, long long slack) {
+    if (slack < 0) return 10000;
+    long long zone = policy_soft_zone(floor);
+    if (zone <= 0 || slack >= zone) return 0;
+    long long used = zone - slack;
+    /* (used / zone)^2 * 10000, computed in integer math without overflow. */
+    long long t_bps = (used * 10000LL) / zone;
+    long long p_bps = (t_bps * t_bps) / 10000LL;
+    if (p_bps < 0) return 0;
+    if (p_bps > 10000) return 10000;
+    return (int) p_bps;
+}
+
+/* Deterministic hash roll in 0..9999 derived from state when caller does not
+ * supply an external PRNG value. */
+static inline uint32_t policy_state_roll(int total_notes, int judged, int perfect,
+                                         int good, int bad, int miss, int prev_combo, int floor) {
+    uint32_t h = (uint32_t) total_notes * 0x9e3779b1u;
+    h ^= (uint32_t) judged * 0x85ebca77u;
+    h ^= (uint32_t) (perfect + 3) * 0xc2b2ae3du;
+    h ^= (uint32_t) (good + 7) * 0x27d4eb2fu;
+    h ^= (uint32_t) (bad + 11) * 0x165667b1u;
+    h ^= (uint32_t) (miss + 13) * 0xd3a2646cu;
+    h ^= (uint32_t) (prev_combo + 17) * 0xfd7046c5u;
+    h ^= (uint32_t) floor * 0xb55a4f09u;
+    h ^= h >> 15;
+    h *= 0x2c1b3c6du;
+    h ^= h >> 12;
+    h *= 0x297a2d39u;
+    h ^= h >> 15;
+    return h % 10000u;
+}
+
+/* Decide how far an incoming note should be promoted under the progressive
+ * score-floor guard.
  *
- * The counts are the post-judgement tallies (the incoming note is already
- * included).  `combo` and `max_combo` are the values from *before* this note,
- * because the game has already broken the combo when the hook runs.
+ * `roll_bps` is an integer in 0..9999; the note is soft-rescued when
+ * `roll_bps < policy_soft_rescue_bps(floor, slack)`.
  *
- * The guard cannot see the rest of the level, so it protects the floor
- * against the worst case: every note still to come may come out Good.  A
- * rescue therefore has to be a Perfect while the run does not yet hold enough
- * Perfect notes to carry the floor on its own; from then on a Good - the
- * cheapest rescue - is enough.
+ * `prev_combo` and `prev_max_combo` are the combo values from *before* this
+ * note was judged. Counts (`perfect`, `good`, `bad`, `miss`) already include
+ * the incoming note.
  *
- * Returns the wanted judgment: 0 (Perfect) or the unchanged incoming value. */
-static inline int policy_floor_want(int floor, int total_notes, int max_combo, int combo,
-                                     int perfect, int good, int bad, int miss, int incoming) {
-    if (floor < 1) return incoming;
+ * Returns the wanted judgment: 0 (Perfect), 1 (Good), or unchanged `incoming`. */
+static inline int policy_floor_want_ex(int floor, int total_notes, int prev_max_combo, int prev_combo,
+                                       int perfect, int good, int bad, int miss, int incoming,
+                                       uint32_t roll_bps) {
+    if (floor < 1 || incoming <= 0 || incoming > 3) return incoming;
     if (total_notes < 1) {
         /* The note count of the level is unknown, so the floor cannot be
-         * verified against the real formula.  Promote to Perfect, the only
-         * judgement that maximises the final score (1,000,000). */
+         * evaluated against the real formula. Promote to Perfect so the run
+         * can still guarantee the target. */
         return 0;
     }
+
     int judged = perfect + good + bad + miss;
     int remaining = total_notes - judged;
     if (remaining < 0) remaining = 0;
-    /* The rescued note continues the streak, every note after it adds one. */
-    long long combo_end = (long long) combo + 1 + (long long) remaining;
-    if (combo_end > total_notes) combo_end = total_notes;
-    if (max_combo > combo_end) combo_end = max_combo;
-    int required = policy_required_perfects(floor, total_notes, combo_end);
-    if (perfect >= required) {
-        /* The Perfect notes the run holds already carry the floor: rescue
-         * Bad/Miss to Good (cheapest) and leave a Good alone. */
-        return (incoming >= 2) ? 1 : incoming;
+
+    /* 1. Compute max achievable final score if we leave `incoming` untouched. */
+    int cur_combo_keep = (incoming == 1) ? (prev_combo + 1) : 0;
+    int cur_max_keep = prev_max_combo;
+    if (cur_combo_keep > cur_max_keep) cur_max_keep = cur_combo_keep;
+    long long max_keep = policy_max_achievable_score(
+            perfect, good, cur_combo_keep, cur_max_keep, remaining, total_notes);
+
+    /* 2. Compute max achievable final score if Bad/Miss is rescued to Good. */
+    long long max_good = max_keep;
+    if (incoming >= 2) {
+        int combo_g = prev_combo + 1;
+        if (combo_g < 1) combo_g = 1;
+        int max_g = prev_max_combo;
+        if (combo_g > max_g) max_g = combo_g;
+        max_good = policy_max_achievable_score(
+                perfect, good + 1, combo_g, max_g, remaining, total_notes);
     }
-    /* The run still needs Perfect notes to reach the floor. */
-    return 0;
+
+    /* 3. Hard rescue: keeping this note makes `floor` unreachable even with
+     *    all remaining notes Perfect. Guarantee the floor (or best possible). */
+    if (max_keep < (long long) floor) {
+        if (incoming >= 2 && max_good >= (long long) floor) {
+            return 1; /* cheapest rescue that still keeps the floor reachable */
+        }
+        return 0;     /* need Perfect (or best possible if floor is unreachable) */
+    }
+
+    /* 4. Headroom still exists: never silently promote Good; only soft-rescue
+     *    Bad/Miss as the remaining slack tightens inside the soft zone. */
+    if (incoming == 1) return 1;
+
+    long long slack = max_keep - (long long) floor;
+    int prob_bps = policy_soft_rescue_bps(floor, slack);
+    if (prob_bps > 0 && (int) (roll_bps % 10000u) < prob_bps) {
+        return (max_good >= (long long) floor) ? 1 : 0;
+    }
+    return incoming;
+}
+
+static inline int policy_floor_want(int floor, int total_notes, int prev_max_combo, int prev_combo,
+                                    int perfect, int good, int bad, int miss, int incoming) {
+    int judged = perfect + good + bad + miss;
+    uint32_t roll = policy_state_roll(total_notes, judged, perfect, good, bad, miss, prev_combo, floor);
+    return policy_floor_want_ex(floor, total_notes, prev_max_combo, prev_combo,
+                                perfect, good, bad, miss, incoming, roll);
 }
 
 /* Pick the judgment an incoming note should really have had.
- * `total_notes` is the note count of the level, `combo`/`max_combo` the combo
- * values the game had before this note; both are only used by the score
- * floor guard. */
-static inline int guard_apply(int kind, int floor, int total_notes, int max_combo, int combo,
-                              int perfect, int good, int bad, int miss, int incoming) {
+ * `total_notes` is the note count of the level, `prev_combo`/`prev_max_combo`
+ * the combo values the game had before this note; both are only used by the
+ * score floor guard. */
+static inline int guard_apply_ex(int kind, int floor, int total_notes, int prev_max_combo, int prev_combo,
+                                 int perfect, int good, int bad, int miss, int incoming,
+                                 uint32_t roll_bps) {
     if (incoming < 0 || incoming > 3 || kind < 1 || kind > 3) return incoming;
     if (incoming == 0) return 0;
     if (kind == 1) return 0;                                   /* AP */
     if (kind == 2) return incoming >= 2 ? 1 : incoming;        /* FC */
-    return policy_floor_want(floor, total_notes, max_combo, combo,
-                              perfect, good, bad, miss, incoming);
+    return policy_floor_want_ex(floor, total_notes, prev_max_combo, prev_combo,
+                                perfect, good, bad, miss, incoming, roll_bps);
+}
+
+static inline int guard_apply(int kind, int floor, int total_notes, int prev_max_combo, int prev_combo,
+                              int perfect, int good, int bad, int miss, int incoming) {
+    int judged = perfect + good + bad + miss;
+    uint32_t roll = policy_state_roll(total_notes, judged, perfect, good, bad, miss, prev_combo, floor);
+    return guard_apply_ex(kind, floor, total_notes, prev_max_combo, prev_combo,
+                          perfect, good, bad, miss, incoming, roll);
 }
 
 /* Apply a rescued judgment consistently to ScoreControl state.
  * Preserves combo, maxCombo, isAllPerfect (gold line), isFullCombo (blue line),
  * and undoes Good's early/late tally when promoted to Perfect.
  *
- * `prev_combo`/`prev_max_combo` are the combo values from before the note was
- * judged: the game has already broken the combo when the hook runs, so they
- * are the only reliable source for the streak that has to be restored - the
- * game only ever raises maxCombo, it never lowers it.
- *
  * Returns true if the note was promoted. */
-static inline bool apply_score_promotion(
+static inline bool apply_score_promotion_ex(
         int kind, int floor, int total_notes, int incoming,
         int *perfect, int *good, int *bad, int *miss,
         int *combo, int *max_combo, uint8_t *is_ap, uint8_t *is_fc,
         int *early, int *late,
         int prev_combo, int prev_max_combo, uint8_t prev_ap, uint8_t prev_fc,
-        int prev_early, int prev_late) {
-    int want = guard_apply(kind, floor, total_notes, prev_max_combo, prev_combo,
-                           *perfect, *good, *bad, *miss, incoming);
+        int prev_early, int prev_late,
+        uint32_t roll_bps) {
+    int want = guard_apply_ex(kind, floor, total_notes, prev_max_combo, prev_combo,
+                              *perfect, *good, *bad, *miss, incoming, roll_bps);
     if (want == incoming) return false;
 
     int *slots[4] = {perfect, good, bad, miss};
@@ -172,6 +270,21 @@ static inline bool apply_score_promotion(
     (void) prev_ap;
     (void) prev_fc;
     return true;
+}
+
+static inline bool apply_score_promotion(
+        int kind, int floor, int total_notes, int incoming,
+        int *perfect, int *good, int *bad, int *miss,
+        int *combo, int *max_combo, uint8_t *is_ap, uint8_t *is_fc,
+        int *early, int *late,
+        int prev_combo, int prev_max_combo, uint8_t prev_ap, uint8_t prev_fc,
+        int prev_early, int prev_late) {
+    int judged = *perfect + *good + *bad + *miss;
+    uint32_t roll = policy_state_roll(total_notes, judged, *perfect, *good, *bad, *miss, prev_combo, floor);
+    return apply_score_promotion_ex(
+            kind, floor, total_notes, incoming,
+            perfect, good, bad, miss, combo, max_combo, is_ap, is_fc, early, late,
+            prev_combo, prev_max_combo, prev_ap, prev_fc, prev_early, prev_late, roll);
 }
 
 /* Settlement symbol is derived by the game from the judgment counts.

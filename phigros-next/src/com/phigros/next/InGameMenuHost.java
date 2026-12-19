@@ -791,7 +791,7 @@ public final class InGameMenuHost {
         topBar.addView(brand);
 
         TextView verBadge = new TextView(act);
-        verBadge.setText("4.1.0 · 离线版 2.0.3");
+        verBadge.setText("4.1.0 · 离线版 2.0.4");
         verBadge.setTextColor(InGameMenuWidgets.TEXT_SEC);
         verBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
         verBadge.setBackground(InGameMenuWidgets.roundRect(act, InGameMenuWidgets.BG_PILL, 0, 8));
@@ -1744,7 +1744,7 @@ public final class InGameMenuHost {
 
         TextView minusBtn = buildStepperBtn(act, "－10k");
         final InGameMenuWidgets.AccentSliderView slider = new InGameMenuWidgets.AccentSliderView(act);
-        slider.configure(500000, 1000000, 1000);
+        slider.configure(0, 1000000, 5000);
         TextView plusBtn = buildStepperBtn(act, "＋10k");
         sliderRow.addView(minusBtn);
         LinearLayout.LayoutParams slLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
@@ -1814,7 +1814,7 @@ public final class InGameMenuHost {
                 } else if (draft.guardKind == 2) {
                     hintBox.setText("保护 FC：漏键出现 Bad / Miss 时实时改判为 Good 保全连（不改为 Perfect），保留真实 Good 手感判定。");
                 } else if (draft.guardKind == 3) {
-                    hintBox.setText("分数保底：当前实时准确率折算低于保底分时自动救判，高于保底分保留真实结果。");
+                    hintBox.setText("分数保底：余量充足时不干预（不强保 FC）；临近目标分时按余量逐步提高救判比例，即将跌破时全面接管。");
                 } else {
                     hintBox.setText("当前未开启判定保护，所有判定均按原版真实手打结算。");
                 }
@@ -1826,7 +1826,7 @@ public final class InGameMenuHost {
                     gradeBadge.setText("保底 " + grade);
                     gradeBadge.setTextColor(gradeColor(grade));
                     gradeBadge.setBackground(InGameMenuWidgets.roundRect(act, InGameMenuWidgets.BG_PILL, 0, 8));
-                    slider.setValue(InGameMenuWidgets.clamp(v, 500000, 1000000), false);
+                    slider.setValue(InGameMenuWidgets.clamp(v, 0, 1000000), false);
                     syncInputIfNotFocused(floorInput, draft.guardFloor);
                 } else {
                     floorCard.setVisibility(View.GONE);
@@ -2022,7 +2022,7 @@ public final class InGameMenuHost {
         // 2x2 Status Grid
         LinearLayout r1 = new LinearLayout(act);
         r1.setOrientation(LinearLayout.HORIZONTAL);
-        final TextView engineVal = addStatusCardInRow(act, r1, "引擎 4.1.0 · 离线版 2.0.3",
+        final TextView engineVal = addStatusCardInRow(act, r1, "引擎 4.1.0 · 离线版 2.0.4",
                 ready ? "● 已就绪 (Hooks Active)" : "● 未就绪",
                 ready ? InGameMenuWidgets.GREEN : InGameMenuWidgets.RED, true, null, null);
         final TextView guardVal = addStatusCardInRow(act, r1, "判定保护累计触发",

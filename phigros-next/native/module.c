@@ -70,7 +70,18 @@ static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static atomic_int ready;
 static atomic_int guard_kind;
 static atomic_int guard_floor;
+static atomic_uint guard_rng = 0x51a7c3d9u;
 static atomic_int rewritten;
+
+static inline uint32_t next_guard_roll(void) {
+    uint32_t x = atomic_fetch_add_explicit(&guard_rng, 0x9e3779b9u, memory_order_relaxed);
+    x ^= x >> 16;
+    x *= 0x7feb352du;
+    x ^= x >> 15;
+    x *= 0x846ca68bu;
+    x ^= x >> 16;
+    return x % 10000u;
+}
 
 static atomic_bool force_on;
 static atomic_int force_score, force_accuracy, force_perfect, force_good, force_bad, force_miss, force_combo;
@@ -135,7 +146,7 @@ static inline void maybe_promote(void *score, int incoming, int kind, const Scor
     void *level = *(void **) ((char *) score + 0x30);
     int total_notes = level ? *i32_at(level, 0x2c) : 0;
     if (total_notes < 0) total_notes = 0;
-    if (apply_score_promotion(
+    if (apply_score_promotion_ex(
             kind, floor, total_notes, incoming,
             i32_at(score, SC_PERFECT), i32_at(score, SC_GOOD),
             i32_at(score, SC_BAD), i32_at(score, SC_MISS),
@@ -143,7 +154,8 @@ static inline void maybe_promote(void *score, int incoming, int kind, const Scor
             u8_at(score, SC_IS_AP), u8_at(score, SC_IS_FC),
             i32_at(score, SC_EARLY), i32_at(score, SC_LATE),
             prev->combo, prev->max_combo, prev->is_ap, prev->is_fc,
-            prev->early, prev->late)) {
+            prev->early, prev->late,
+            next_guard_roll())) {
         atomic_fetch_add_explicit(&rewritten, 1, memory_order_relaxed);
     }
 }
