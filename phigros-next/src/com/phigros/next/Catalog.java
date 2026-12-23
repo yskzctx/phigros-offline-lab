@@ -169,9 +169,21 @@ public final class Catalog {
         if (loaded) return;
         synchronized (Catalog.class) {
             if (loaded) return;
-            try (InputStream in = ModuleAssets.open(context, "offsets-161.tsv")) {
-                loadFromStream(in);
-            } catch (Exception error) {
+            // Pick the offset catalog matching the installed game build; fall back
+            // through the known builds so diagnostics still work if one is absent.
+            int code = TargetGame.versionCode(context);
+            String[] candidates = { "offsets-" + code + ".tsv", "offsets-163.tsv", "offsets-161.tsv" };
+            boolean ok = false;
+            for (String name : candidates) {
+                try (InputStream in = ModuleAssets.open(context, name)) {
+                    loadFromStream(in);
+                    ok = true;
+                    break;
+                } catch (Exception ignored) {
+                    // try next candidate
+                }
+            }
+            if (!ok) {
                 gameMethods = new HashMap<String, int[]>();
                 asmMethods = new HashMap<String, int[]>();
                 unityIcalls = new HashMap<String, int[]>();

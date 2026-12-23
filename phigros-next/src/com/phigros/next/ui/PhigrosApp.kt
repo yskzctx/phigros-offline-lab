@@ -62,6 +62,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation3.runtime.NavEntry
@@ -107,6 +108,7 @@ import top.yukonga.miuix.kmp.icon.extended.Tasks
 import top.yukonga.miuix.kmp.icon.extended.Tune
 import top.yukonga.miuix.kmp.icon.extended.Unlock
 import top.yukonga.miuix.kmp.icon.extended.VolumeUp
+import top.yukonga.miuix.kmp.extra.DialogDefaults
 import top.yukonga.miuix.kmp.extra.SuperArrow
 import top.yukonga.miuix.kmp.extra.SuperDropdown
 import top.yukonga.miuix.kmp.extra.SuperRadioButton
@@ -164,6 +166,29 @@ fun PhigrosApp() {
     var saveTag by remember { mutableStateOf(initial.saveTag ?: "manual") }
     var saveRefreshTick by remember { mutableIntStateOf(0) }
     var targetRksInput by remember { mutableStateOf(String.format(Locale.US, "%.2f", initial.saveTargetRks)) }
+
+    androidx.compose.runtime.DisposableEffect(context) {
+        val listener = Store.RemotePrefsListener { ready ->
+            val handler = android.os.Handler(android.os.Looper.getMainLooper())
+            handler.post {
+                val refreshed = Store.loadModule(context)
+                worldReadable = ready || refreshed.worldReadable
+                layoutMode = refreshed.layoutMode
+                menuTrigger = refreshed.menuTrigger
+                floatingAlpha = refreshed.floatingAlpha.toFloat()
+                debugLog = refreshed.debugLog
+                safeMode = refreshed.safeMode
+                autoLaunchGame = refreshed.autoLaunchGame
+                customCfg = CustomUnlockConfig.fromStore(refreshed)
+                saveOp = refreshed.saveOp
+                saveRequestId = refreshed.saveRequestId
+                saveTag = refreshed.saveTag ?: "manual"
+                targetRksInput = String.format(Locale.US, "%.2f", refreshed.saveTargetRks)
+            }
+        }
+        Store.addRemotePrefsListener(listener)
+        onDispose { Store.removeRemotePrefsListener(listener) }
+    }
 
     fun persist(mutate: (Store) -> Unit = {}) {
         val s = Store.loadModule(context)
@@ -239,7 +264,7 @@ fun PhigrosApp() {
                         )
                         PhigrosRoute.About -> AboutGradientScreen(
                             appName = if (Store.EMBEDDED_OFFLINE_MODE) "Phigros 离线版" else "Phigros Next",
-                            versionText = "v2.0.4 · 4.1.0 (161)",
+                            versionText = if (Store.EMBEDDED_OFFLINE_MODE) "v2.0.5 · 4.2.0 (163)" else "v1.0.5 · 4.1.0/4.2.0",
                             tagline = if (Store.EMBEDDED_OFFLINE_MODE) "独立离线修改版 · MIUIX 液态玻璃架构" else "独立模块控制端 · MIUIX 液态玻璃架构",
                             accentStart = Color(0xFF7B2D78),
                             accentEnd = Color(0xFF4B6AD4),
@@ -253,8 +278,8 @@ fun PhigrosApp() {
                                     onClick = { openExternalUrlOrCopy(context, "https://github.com/yskzctx/phigros-next", "项目仓库地址") }
                                 ),
                                 AboutItemSpec(
-                                    title = "v2.0.4 版本更新说明",
-                                    summary = "查看首个正式版本的全部功能与架构亮点",
+                                    title = "v2.0.5 版本更新说明",
+                                    summary = "查看当前版本与历史版本的全部功能与改动",
                                     onClick = { showChangelogDialog = true }
                                 ),
                                 AboutItemSpec(
@@ -342,18 +367,27 @@ fun PhigrosApp() {
         }
     )
 
+        val dialogMaxH = (config.screenHeightDp.dp - 220.dp).coerceIn(130.dp, 420.dp)
+        val dialogInsideMargin = if (config.screenHeightDp < 560) DpSize(20.dp, 16.dp) else DialogDefaults.insideMargin
+
         // First-launch / Review Disclaimer Modal
         WindowDialog(
             show = !disclaimerAccepted || showDisclaimerReview,
             title = "免责声明与使用须知",
-            summary = if (!disclaimerAccepted) "首次使用请完整阅读并确认以下条款后方可进入控制端。" else "Phigros Next 模块合规边界与风险提示",
+            summary = if (!disclaimerAccepted) "首次使用请阅读并同意以下条款" else "Phigros Next 合规边界与风险提示",
+            insideMargin = dialogInsideMargin,
             onDismissRequest = { if (disclaimerAccepted) showDisclaimerReview = false }
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = dialogMaxH),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 320.dp)
+                        .weight(1f, fill = false)
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -409,15 +443,16 @@ fun PhigrosApp() {
         // Release Notes Dialog
         WindowDialog(
             show = showChangelogDialog,
-            title = "Phigros 离线版 v2.0.4 · 版本更新说明",
-            summary = "当前版本：v2.0.4 (Build 163) · Phigros 4.1.0 (Build 161)",
+            title = "Phigros 离线版 版本更新说明",
+            summary = "当前版本：离线版 v2.0.5 (Build 164) · Phigros 4.2.0 (Build 163)",
+            insideMargin = dialogInsideMargin,
             onDismissRequest = { showChangelogDialog = false }
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 360.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                    .heightIn(max = dialogMaxH),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Column(
                     modifier = Modifier
@@ -427,29 +462,40 @@ fun PhigrosApp() {
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        "v2.0.4",
+                        "v2.0.5",
                         fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = MiuixTheme.colorScheme.onSurface
                     )
                     Text(
-                        "• 同步渐进式分数保底护航（同 Phigros Next v1.0.4）：在目标分上方 min(30%×剩余分, 200000) 缓冲带内按二次曲线软救，高于缓冲带零干预、软救中 Good 保持 Good、仅在理论上限跌破保底时才 100% 硬救，避免低保底分被误触发成 FC 保护。\n• 游戏内分数保底滑块范围扩展至 0~1000000（步长 5000）。\n• 对齐版本信息：About、设备诊断和游戏内状态栏统一显示离线版 v2.0.4 (Build 163)，并单独标注目标游戏 Phigros 4.1.0 (Build 161)。",
+                        "• 内置 Phigros 4.2.0 (Build 163)：重新推导玩法钩子与皮肤/自制章节引擎的全部偏移（字段布局经核验与 4.1.0 一致）。\n• 曲库适配 4.2.0：新增 Rizline 精选集章节与 Written Lines / Pierrot Fixer / Never Say Goodbye 三首新曲（共 10 张新谱），全量曲库更新至 1082 张谱面。\n• 收藏品库适配 4.2.0：全解锁/全 AP 模板补齐新曲绘解锁；经核验 4.2.0 未新增收藏品/头像/章节解锁旗标，原有 320 收藏品、109 头像保持不变。\n• 对齐版本信息：About、设备诊断与游戏内状态栏显示离线版 v2.0.5 (Build 164)，并单独标注目标游戏 Phigros 4.2.0 (Build 163)。",
                         fontSize = 13.sp,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                     )
                     Text(
-                        "v2.0.3",
+                        "v1.0.4 / 离线版 v2.0.4",
                         fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = MiuixTheme.colorScheme.onSurface
                     )
                     Text(
-                        "• 对齐版本信息：About、设备诊断和游戏内状态栏统一显示离线版 v2.0.3 (Build 162)，并单独标注目标游戏 Phigros 4.1.0 (Build 161)。",
+                        "• 迁移至现代 libxposed API 101（模块版）：改用 io.github.libxposed:api:101.0.1 与 service:101.0.0，补齐 META-INF/xposed/* 配置并通过 RemotePreferences 同步设置，消除 Vector / LSPosed 旧版 API 弃用提示。\n• 重写渐进式分数保底护航：在目标分上方 min(30%×剩余分, 200000) 缓冲带内按二次曲线软救，高于缓冲带零干预、软救中 Good 保持 Good、仅在理论上限跌破保底时才 100% 硬救，避免低保底分被误触发成 FC 保护。\n• 游戏内分数保底滑块范围扩展至 0~1000000（步长 5000），并对齐 About、设备诊断与游戏内状态栏版本显示。",
                         fontSize = 13.sp,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                     )
                     Text(
-                        "v1.0.1",
+                        "v1.0.3 / 离线版 v2.0.3",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MiuixTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        "• 对齐版本信息：About、设备诊断和游戏内状态栏分别显示模块版 v1.0.3 (Build 4) 与离线版 v2.0.3，并单独标注目标游戏 Phigros 4.1.0 (Build 161)。",
+                        fontSize = 13.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    )
+                    Text(
+                        "v1.0.2 / 离线版 v2.0.2",
                         fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = MiuixTheme.colorScheme.onSurface
@@ -460,17 +506,53 @@ fun PhigrosApp() {
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                     )
                     Text(
+                        "• 修复自制谱音频偶发闪退：章节数据重置时已释放的音频缓冲没有清空指针，后续再次写入同一首歌会重复释放同一块内存。现在释放后立即置空。",
+                        fontSize = 13.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    )
+                    Text(
                         "• 修复游戏内偶发卡死：游戏主线程与后台同步线程共用一把锁，而主线程在持锁状态下创建 Unity 纹理与精灵（耗时操作），会被后台线程阻塞。现在改为「锁内只读取数据、锁外创建 Unity 对象」，主线程不再等待后台锁。",
                         fontSize = 13.sp,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                     )
                     Text(
-                        "• 开启 largeHeap：放宽 256 MB 的 Java 堆上限，降低低端机上因内存不足被系统杀死的概率。",
+                        "• 降低内存峰值：预解码音频改为由原生层直接读取 .pnxp 文件，不再让整份文件（单曲约 22 MB）在 Java 堆上同时存在两份副本；同时开启 largeHeap，放宽 256 MB 堆上限。",
                         fontSize = 13.sp,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                     )
                     Text(
-                        "v1.0.0",
+                        "v1.0.1 / 离线版 v2.0.1",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MiuixTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        "• 自制谱进入不再卡顿：音频在「保存并应用到游戏」时预先解码并缓存，进游戏直接读取，不再在游戏主线程上解码。代价是占用空间增大约 6 倍（每首约 20–50 MB）。",
+                        fontSize = 13.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    )
+                    Text(
+                        "• 自定义章节与自制谱加载更稳定：修复启动时因同步晚于游戏初始化而导致自制章节偶尔不显示的问题。",
+                        fontSize = 13.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    )
+                    Text(
+                        "• 同步更可靠：应用包解压改为先写临时目录、校验完整后再替换，同步失败不再破坏已有数据，并会自动重试。",
+                        fontSize = 13.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    )
+                    Text(
+                        "• 「保存并应用到游戏」更快：谱面转换结果按源文件缓存，源文件未变时不再重复转换；完成后弹窗明确提示保存完成或失败。",
+                        fontSize = 13.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    )
+                    Text(
+                        "• 修复横屏或模拟器上免责声明等弹窗的按钮被裁切、无法点击的问题；封面内存占用降至原来的四分之一。",
+                        fontSize = 13.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    )
+                    Text(
+                        "v1.0.0 / 离线版 v2.0.0",
                         fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = MiuixTheme.colorScheme.onSurface
@@ -580,7 +662,7 @@ private fun PhigrosMainShell(
 
     val targetPkg = if (Store.EMBEDDED_OFFLINE_MODE) context.packageName else PHIGROS_PKG
     val targetState = remember { SystemDiagnostics.inspectTarget(context, targetPkg, PHIGROS_CODE) }
-    val deviceInfo = remember { SystemDiagnostics.collectDeviceInfo("v2.0.4 (Build 163; Phigros 4.1.0 · 161)") }
+    val deviceInfo = remember { SystemDiagnostics.collectDeviceInfo(if (Store.EMBEDDED_OFFLINE_MODE) "v2.0.5 (Build 164; Phigros 4.2.0 · 163)" else "v1.0.5 (Build 6; Phigros 4.1.0/4.2.0)") }
 
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { PHIGROS_TABS.size })
     val pagerSpring = remember { spring<Float>(dampingRatio = 0.86f, stiffness = 360f) }
@@ -898,8 +980,8 @@ private fun PhigrosOverviewTab(
     }
     val heroSub = when {
         safeMode -> "已暂停原生 Hook，仅保留模块设置"
-        Store.EMBEDDED_OFFLINE_MODE -> "内置 Phigros 4.1.0 (161) · 免 Root 独立离线运行"
-        worldReadable -> "版本：4.1.0 (161) · 跨进程同步已就绪"
+        Store.EMBEDDED_OFFLINE_MODE -> "内置 Phigros 4.2.0 (163) · 免 Root 独立离线运行"
+        worldReadable -> "版本：4.1.0/4.2.0 · 跨进程同步已就绪"
         else -> "请在 LSPosed / Vector 中勾选本模块与 Phigros"
     }
     val heroBadge = when {
@@ -909,10 +991,10 @@ private fun PhigrosOverviewTab(
         else -> "等待激活"
     }
     val targetSummary = when {
-        Store.EMBEDDED_OFFLINE_MODE -> "已内置 Phigros 4.1.0 (161) · 独立离线数据包"
+        Store.EMBEDDED_OFFLINE_MODE -> "已内置 Phigros 4.2.0 (163) · 独立离线数据包"
         !targetState.installed -> "未检测到 com.PigeonGames.Phigros"
         targetState.matched -> "已安装 v${targetState.versionName} (${targetState.versionCode}) · 版本匹配"
-        else -> "已安装 v${targetState.versionName} (${targetState.versionCode}) · 需要 4.1.0 (161)"
+        else -> "已安装 v${targetState.versionName} (${targetState.versionCode}) · 需要 4.1.0/4.2.0"
     }
 
     AdaptiveTwoPaneContent(
@@ -1144,7 +1226,7 @@ private fun PhigrosDebugTab(
     val scope = rememberCoroutineScope()
     var logText by remember { mutableStateOf("点击「刷新日志」读取近期 PhigrosNext 运行记录。") }
     var searchQuery by remember { mutableStateOf("") }
-    var catalogSummary by remember { mutableStateOf("点击查询可按需检索 4.1.0 (161) 全量 25,159 条符号与字段偏移。") }
+    var catalogSummary by remember { mutableStateOf("点击查询可按需检索当前游戏版本的全量符号与字段偏移（4.1.0 / 4.2.0）。") }
     var searchResults by remember { mutableStateOf<List<String>>(emptyList()) }
     val cacheRev by ModuleCacheHub.revision.collectAsState()
     var cacheStats by remember { mutableStateOf(ModuleCacheHub.collectStats(context)) }
@@ -1272,7 +1354,7 @@ private fun PhigrosDebugTab(
                 }
             }
 
-            SmallTitle(text = "4.1.0 (161) 偏移目录检索")
+            SmallTitle(text = "4.1.0/4.2.0 偏移目录检索")
             Card(modifier = Modifier.fillMaxWidth().animateContentSize(spring())) {
                 Column(
                     modifier = Modifier.padding(16.dp),

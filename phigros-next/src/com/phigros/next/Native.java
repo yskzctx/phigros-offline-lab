@@ -36,6 +36,21 @@ public final class Native {
         if (loaded) configureNative(kind, floor);
     }
 
+    /**
+     * Select the native offset table for the installed game build.
+     * Returns false when this build has no recovered offsets yet, in which case
+     * the module must stay inert instead of patching stale addresses.
+     */
+    public static boolean setVersion(int versionCode) {
+        return loaded && setVersionNative(versionCode);
+    }
+
+    /** Game builds this module can hook; empty when the library is not loaded. */
+    public static int[] supportedVersions() {
+        int[] codes = loaded ? supportedVersionsNative() : null;
+        return codes == null ? new int[0] : codes;
+    }
+
     public static void configureAutoplay(boolean on, int mode, int targetScore, int targetAcc, boolean blockTouch) {
         if (loaded) configureAutoplayNative(on, mode, targetScore, targetAcc, blockTouch);
     }
@@ -128,6 +143,26 @@ public final class Native {
         if (loaded && rgba != null) uploadChapterCoverNative(key, rgba, w, h);
     }
 
+    /** Hands pre-decoded song PCM (from a .pnxp file) to native so playback never decodes. */
+    public static void publishPredecodedAudio(String key, int sampleRate, int channels, short[] samples) {
+        if (loaded && samples != null && samples.length > 0) {
+            publishPredecodedAudioNative(key, sampleRate, channels, samples);
+        }
+    }
+
+    /**
+     * Same as {@link #publishPredecodedAudio} but lets native read the .pnxp file directly.
+     * A 22 MB .pnxp would otherwise exist twice on the Java heap (byte[] + short[]) at once,
+     * which is what pushed the game into the 256 MB heap ceiling.
+     * Returns false when native could not take the file.
+     */
+    public static boolean publishPredecodedAudioFile(String key, String pnxpPath) {
+        if (!loaded || key == null || key.isEmpty() || pnxpPath == null || pnxpPath.isEmpty()) {
+            return false;
+        }
+        return publishPredecodedAudioFileNative(key, pnxpPath);
+    }
+
     public static void commitChapters(int rev) {
         if (loaded) commitChaptersNative(rev);
     }
@@ -171,6 +206,8 @@ public final class Native {
             int perfect, int good, int bad, int miss, int combo,
             boolean earlyOn, int early, int late, int symbol);
     private static native int[] statusNative();
+    private static native boolean setVersionNative(int versionCode);
+    private static native int[] supportedVersionsNative();
     private static native int installOwnNative();
     private static native void unhookAllNative();
     private static native long baseAddressNative();
@@ -190,6 +227,8 @@ public final class Native {
     private static native void addChapterConfigNative(String code, boolean builtIn, boolean hidden,
             String title, String subTitle, String coverKey, String[] songIds);
     private static native void uploadChapterCoverNative(String key, byte[] rgba, int w, int h);
+    private static native void publishPredecodedAudioNative(String key, int sampleRate, int channels, short[] samples);
+    private static native boolean publishPredecodedAudioFileNative(String key, String pnxpPath);
     private static native void commitChaptersNative(int rev);
     private static native boolean isAudioGenCurrentNative(int gen);
     private static native boolean pcmStageBeginNative(int gen, int sampleRate, int channels, int expectedSamples);

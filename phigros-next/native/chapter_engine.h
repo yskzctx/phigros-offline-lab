@@ -13,58 +13,47 @@
  *  6. TextAsset.get_text (0x3c63990) - substitutes converted Phira Format-3 JSON on play start
  */
 
-#define CH_RVA_GAMEINFO_GET_MAIN    0x1cb98c4UL
-#define CH_RVA_GAMEINFO_AWAKE       0x1cb9ac4UL
-#define CH_RVA_SONGBASE_MARKDIRTY   0x1cb8a48UL
-#define CH_RVA_CHSEL_START          0x1d56090UL
-#define CH_RVA_SONGSITEM_GETLSI     0x1cb8ba0UL
-#define CH_RVA_IMG_CHECK_INIT       0x1db9374UL
-#define CH_RVA_IMG_SET_FILE         0x1db9284UL
-#define CH_RVA_IMG_SET_ENABLED      0x1db9320UL
-#define CH_RVA_IMG_LOAD_MOVENEXT    0x1db9714UL
-#define CH_RVA_IMG_SET_CODE         0x1daf02cUL
-#define CH_RVA_IMGLOW_SET_CODE      0x1daef28UL
-#define CH_RVA_IMGLOW_SET_LOWRES    0x1db2280UL
-#define CH_RVA_IMGLOW_SET_TRANS     0x1db235cUL
-#define CH_RVA_AUDIO_SET_CLIP       0x1db7c20UL
-#define CH_RVA_AUDIO_UPDATE         0x1db80e0UL
-#define CH_RVA_AUDIO_SOURCE_PLAY    0x1db7f88UL
-#define CH_RVA_TEXTASSET_GET_TEXT   0x3c63990UL
+#define CH_RVA_GAMEINFO_GET_MAIN (g_ver->eng->CH_RVA_GAMEINFO_GET_MAIN)
+#define CH_RVA_GAMEINFO_AWAKE (g_ver->eng->CH_RVA_GAMEINFO_AWAKE)
+#define CH_RVA_SONGBASE_MARKDIRTY (g_ver->eng->CH_RVA_SONGBASE_MARKDIRTY)
+#define CH_RVA_CHSEL_START (g_ver->eng->CH_RVA_CHSEL_START)
+#define CH_RVA_SONGSITEM_GETLSI (g_ver->eng->CH_RVA_SONGSITEM_GETLSI)
+#define CH_RVA_IMG_CHECK_INIT (g_ver->eng->CH_RVA_IMG_CHECK_INIT)
+#define CH_RVA_IMG_SET_FILE (g_ver->eng->CH_RVA_IMG_SET_FILE)
+#define CH_RVA_IMG_SET_ENABLED (g_ver->eng->CH_RVA_IMG_SET_ENABLED)
+#define CH_RVA_IMG_LOAD_MOVENEXT (g_ver->eng->CH_RVA_IMG_LOAD_MOVENEXT)
+#define CH_RVA_IMG_SET_CODE (g_ver->eng->CH_RVA_IMG_SET_CODE)
+#define CH_RVA_IMGLOW_SET_CODE (g_ver->eng->CH_RVA_IMGLOW_SET_CODE)
+#define CH_RVA_IMGLOW_SET_LOWRES (g_ver->eng->CH_RVA_IMGLOW_SET_LOWRES)
+#define CH_RVA_IMGLOW_SET_TRANS (g_ver->eng->CH_RVA_IMGLOW_SET_TRANS)
+#define CH_RVA_AUDIO_SET_CLIP (g_ver->eng->CH_RVA_AUDIO_SET_CLIP)
+#define CH_RVA_AUDIO_UPDATE (g_ver->eng->CH_RVA_AUDIO_UPDATE)
+#define CH_RVA_AUDIO_SOURCE_PLAY (g_ver->eng->CH_RVA_AUDIO_SOURCE_PLAY)
+#define CH_RVA_TEXTASSET_GET_TEXT (g_ver->eng->CH_RVA_TEXTASSET_GET_TEXT)
 
-#define CH_RVA_COMP_GET_TRANSFORM   0x3c5d878UL
-#define CH_RVA_GO_GET_TRANSFORM     0x3c60748UL
-#define CH_RVA_TR_GET_CHILDCOUNT    0x3c6e0c8UL
-#define CH_RVA_TR_GET_CHILD         0x3c6e71cUL
-#define CH_RVA_TR_SET_SIBLING       0x3c6e1b8UL
-#define CH_RVA_GO_SET_ACTIVE        0x3c60884UL
-#define CH_RVA_UI_IMAGE_SET_SPRITE  0x3d013c8UL
-#define CH_RVA_UI_TEXT_SET_TEXT     0x3e775ccUL
-#define CH_RVA_AUDIOCLIP_CREATE5    0x3c17830UL
-#define CH_RVA_AUDIOCLIP_SETDATA2   0x3c175fcUL
-#define CH_RVA_AUDIOSRC_SET_CLIP    0x3c186fcUL
+#define CH_RVA_COMP_GET_TRANSFORM (g_ver->eng->CH_RVA_COMP_GET_TRANSFORM)
+#define CH_RVA_GO_GET_TRANSFORM (g_ver->eng->CH_RVA_GO_GET_TRANSFORM)
+#define CH_RVA_TR_GET_CHILDCOUNT (g_ver->eng->CH_RVA_TR_GET_CHILDCOUNT)
+#define CH_RVA_TR_GET_CHILD (g_ver->eng->CH_RVA_TR_GET_CHILD)
+#define CH_RVA_TR_SET_SIBLING (g_ver->eng->CH_RVA_TR_SET_SIBLING)
+#define CH_RVA_GO_SET_ACTIVE (g_ver->eng->CH_RVA_GO_SET_ACTIVE)
+#define CH_RVA_UI_IMAGE_SET_SPRITE (g_ver->eng->CH_RVA_UI_IMAGE_SET_SPRITE)
+#define CH_RVA_UI_TEXT_SET_TEXT (g_ver->eng->CH_RVA_UI_TEXT_SET_TEXT)
+#define CH_RVA_AUDIOCLIP_CREATE5 (g_ver->eng->CH_RVA_AUDIOCLIP_CREATE5)
+#define CH_RVA_AUDIOCLIP_SETDATA2 (g_ver->eng->CH_RVA_AUDIOCLIP_SETDATA2)
+#define CH_RVA_AUDIOSRC_SET_CLIP (g_ver->eng->CH_RVA_AUDIOSRC_SET_CLIP)
 
-static const unsigned char ch_gi_awake_prefix[16] = {
-    0xff,0xc3,0x03,0xd1,0xfd,0x7b,0x09,0xa9,0xfc,0x6f,0x0a,0xa9,0xfa,0x67,0x0b,0xa9};
-static const unsigned char ch_chsel_start_prefix[16] = {
-    0xff,0x83,0x02,0xd1,0xe9,0x23,0x03,0x6d,0xfd,0x7b,0x04,0xa9,0xfc,0x6f,0x05,0xa9};
-static const unsigned char ch_getlsi_prefix[16] = {
-    0xff,0x43,0x01,0xd1,0xfe,0x67,0x01,0xa9,0xf8,0x5f,0x02,0xa9,0xf6,0x57,0x03,0xa9};
-static const unsigned char ch_img_setcode_prefix[16] = {
-    0xfe,0x0f,0x1d,0xf8,0xf6,0x57,0x01,0xa9,0xf4,0x4f,0x02,0xa9,0x08,0x1c,0x40,0xf9};
-static const unsigned char ch_imglow_setcode_prefix[16] = {
-    0xfe,0x0f,0x1d,0xf8,0xf6,0x57,0x01,0xa9,0xf4,0x4f,0x02,0xa9,0x36,0x36,0x01,0xf0};
-static const unsigned char ch_imglow_setlowres_prefix[16] = {
-    0xfe,0x0f,0x1d,0xf8,0xf6,0x57,0x01,0xa9,0xf4,0x4f,0x02,0xa9,0x16,0x36,0x01,0xf0};
-static const unsigned char ch_imglow_settrans_prefix[16] = {
-    0xe8,0x0f,0x1d,0xfc,0xfe,0x07,0x00,0xf9,0xf6,0x57,0x01,0xa9,0xf4,0x4f,0x02,0xa9};
-static const unsigned char ch_img_load_movenext_prefix[16] = {
-    0xfe,0x5f,0xbd,0xa9,0xf6,0x57,0x01,0xa9,0xf4,0x4f,0x02,0xa9,0xf4,0x35,0x01,0x90};
-static const unsigned char ch_audio_setclip_prefix[16] = {
-    0xfe,0x57,0xbe,0xa9,0xf4,0x4f,0x01,0xa9,0xf5,0x35,0x01,0xd0,0xa8,0xd6,0x7a,0x39};
-static const unsigned char ch_audio_update_prefix[16] = {
-    0xeb,0x2b,0xbb,0x6d,0xe9,0x23,0x01,0x6d,0xfe,0x5f,0x02,0xa9,0xf6,0x57,0x03,0xa9};
-static const unsigned char ch_textasset_gettext_prefix[16] = {
-    0xfe,0x0f,0x1e,0xf8,0xf4,0x4f,0x01,0xa9,0x14,0x41,0x00,0x90,0x88,0x42,0x41,0x39};
+#define ch_gi_awake_prefix (g_ver->eng->ch_gi_awake_prefix)
+#define ch_chsel_start_prefix (g_ver->eng->ch_chsel_start_prefix)
+#define ch_getlsi_prefix (g_ver->eng->ch_getlsi_prefix)
+#define ch_img_setcode_prefix (g_ver->eng->ch_img_setcode_prefix)
+#define ch_imglow_setcode_prefix (g_ver->eng->ch_imglow_setcode_prefix)
+#define ch_imglow_setlowres_prefix (g_ver->eng->ch_imglow_setlowres_prefix)
+#define ch_imglow_settrans_prefix (g_ver->eng->ch_imglow_settrans_prefix)
+#define ch_img_load_movenext_prefix (g_ver->eng->ch_img_load_movenext_prefix)
+#define ch_audio_setclip_prefix (g_ver->eng->ch_audio_setclip_prefix)
+#define ch_audio_update_prefix (g_ver->eng->ch_audio_update_prefix)
+#define ch_textasset_gettext_prefix (g_ver->eng->ch_textasset_gettext_prefix)
 
 typedef Il2CppStringObj *(*fn_il2cpp_string_new)(const char *str);
 typedef Il2CppArrayObj *(*fn_il2cpp_array_new)(void *elemClass, uintptr_t length);
@@ -200,8 +189,32 @@ static atomic_int ch_data_rev;
 static atomic_int ch_active_diff_idx;
 static int ch_applied_gi_rev = 0;
 static void *ch_last_gi = NULL;
+/*
+ * Set when chapter data is committed AFTER GameInformation.Awake already ran.
+ * ch_patch_game_info is then re-driven from the Unity main thread (every hook entry + every
+ * AddressableAudioSource.Update) until it succeeds, instead of silently never injecting again.
+ * This is the root cause of "custom chapters sometimes don't show up".
+ */
+static atomic_int ch_repatch_pending;
 static void *ch_cached_clip = NULL;
 static char ch_cached_clip_key[128] = {0};
+
+/*
+ * Pre-decoded song audio, published by the module's sync thread from .pnxp files that were decoded
+ * at "保存并应用" time. When a song has an entry here, the set_Clip hook uploads it immediately on
+ * both the preview and the play path, so MediaCodec never runs on the Unity main thread.
+ * Guarded by ch_lock; each record owns its pcm buffer until ch_clear_data_locked frees it.
+ */
+#define MAX_PREDECODED_AUDIO 64
+typedef struct {
+    char key[160];
+    int16_t *pcm;
+    size_t len;
+    int rate;
+    int ch;
+} PredecodedAudio;
+static PredecodedAudio ch_predecoded[MAX_PREDECODED_AUDIO];
+static int ch_predecoded_count = 0;
 
 static pthread_mutex_t ch_pcm_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t ch_diag_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -305,6 +318,15 @@ static void ch_clear_data_locked(void) {
     ch_cover_count = 0;
     ch_cached_clip = NULL;
     ch_cached_clip_key[0] = '\0';
+    for (int i = 0; i < ch_predecoded_count; i++) {
+        free(ch_predecoded[i].pcm);
+        /* NULL the pointer: a later publishPredecodedAudioNative() on the same slot would
+         * otherwise free() this already-released buffer again (double free -> SIGSEGV). */
+        ch_predecoded[i].pcm = NULL;
+        ch_predecoded[i].len = 0;
+        ch_predecoded[i].key[0] = '\0';
+    }
+    ch_predecoded_count = 0;
     pthread_mutex_lock(&ch_pcm_lock);
     atomic_fetch_add_explicit(&ch_audio_req_gen, 1, memory_order_acq_rel);
     atomic_store_explicit(&ch_audio_ready_gen, 0, memory_order_release);
@@ -951,6 +973,7 @@ static void ch_patch_game_info(uintptr_t base, void *gi) {
 
     ch_last_gi = gi;
     ch_applied_gi_rev = rev;
+    atomic_store_explicit(&ch_repatch_pending, 0, memory_order_release);
     pthread_mutex_unlock(&ch_lock);
 }
 
@@ -960,7 +983,7 @@ static void ch_patch_game_info(uintptr_t base, void *gi) {
  * Returns:
  *   - a live cached sprite: use it directly.
  *   - NULL with *outPending set: the caller must build the Unity objects OUTSIDE ch_lock
- *     (via skin_create_tex/skin_create_sprite), then publish the result back under the lock.
+ *     (via ch_build_cover_sprite), then publish the result with ch_publish_cover_sprite.
  *
  * skin_create_tex/skin_create_sprite are Unity API calls that can take milliseconds. They
  * must never run while ch_lock is held: the Unity main thread reaches this code from the
@@ -1265,6 +1288,19 @@ static void ch_decode_audio_sync_from_java(const char *key, int gen) {
 
 /* ---- Chapter & Chart Hook Implementations ---- */
 
+/* Must be called from the Unity main thread only. */
+static void ch_try_repatch_pending(void) {
+    if (!atomic_load_explicit(&ch_repatch_pending, memory_order_acquire)) return;
+    if (!il2cpp_base || !ch_ensure_api(il2cpp_base)) return;
+    fn_gi_get_main getMain = (fn_gi_get_main) (il2cpp_base + CH_RVA_GAMEINFO_GET_MAIN);
+    void *gi = getMain(NULL);
+    if (!gi) return;
+    ch_patch_game_info(il2cpp_base, gi);
+    if (atomic_load_explicit(&ch_repatch_pending, memory_order_acquire)) {
+        ch_diag_log("repaint pending: patched GameInformation after late commit");
+    }
+}
+
 static void ch_gi_awake_hook(void *gi, const void *method) {
     ch_gi_awake_original(gi, method);
     if (gi && il2cpp_base) {
@@ -1273,6 +1309,7 @@ static void ch_gi_awake_hook(void *gi, const void *method) {
 }
 
 static void ch_chsel_start_hook(void *cs, const void *method) {
+    ch_try_repatch_pending();
     if (cs && il2cpp_base && atomic_load_explicit(&ch_data_rev, memory_order_acquire) > 0) {
         if (!ch_ensure_api(il2cpp_base)) {
             ch_chsel_start_original(cs, method);
@@ -1536,6 +1573,38 @@ static void ch_audio_setclip_hook(void *src, Il2CppStringObj *key, const void *m
                 return;
             }
 
+            /* Pre-decoded PCM from the applied bundle: upload right away, no decoding at all. */
+            bool predecodedFound = false;
+            {
+                long long uploadMs = 0;
+                void *clip = NULL;
+                /*
+                 * Hold ch_lock across the upload: a concurrent chapter re-sync could otherwise
+                 * ch_clear_data_locked() this buffer while it is still being read. ch_lock is
+                 * recursive and ch_upload_pcm_to_clip never takes it, so this is safe.
+                 */
+                pthread_mutex_lock(&ch_lock);
+                for (int i = 0; i < ch_predecoded_count; i++) {
+                    if (strcmp(ch_predecoded[i].key, lookupKey) == 0 && ch_predecoded[i].pcm) {
+                        predecodedFound = true;
+                        clip = ch_upload_pcm_to_clip(il2cpp_base, lookupKey, ch_predecoded[i].pcm,
+                                                     ch_predecoded[i].len, ch_predecoded[i].rate,
+                                                     ch_predecoded[i].ch, &uploadMs);
+                        break;
+                    }
+                }
+                pthread_mutex_unlock(&ch_lock);
+                if (clip) {
+                    ch_set_ref(src, (char *) src + 0x20, key);
+                    ch_attach_clip_to_source(il2cpp_base, src, clip);
+                    ch_diag_log("audio pre-decoded READY key=%s (decode=0ms upload=%lldms)", lookupKey, uploadMs);
+                    return;
+                }
+                if (predecodedFound) {
+                    ch_diag_log("audio pre-decoded upload FAILED key=%s; falling back to decode", lookupKey);
+                }
+            }
+
             if (isPreview) {
                 bool retargeted = false;
                 int reqGen = 0;
@@ -1654,6 +1723,8 @@ static void ch_audio_setclip_hook(void *src, Il2CppStringObj *key, const void *m
 }
 
 static void ch_audio_update_hook(void *src, const void *method) {
+    /* Cheap per-frame pump: completes a chapter injection that raced GameInformation.Awake. */
+    ch_try_repatch_pending();
     int readyGen = atomic_load_explicit(&ch_audio_ready_gen, memory_order_acquire);
     if (readyGen != 0 && src && il2cpp_base) {
         int16_t *pcm = NULL;

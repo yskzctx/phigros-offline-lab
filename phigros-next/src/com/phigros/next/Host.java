@@ -207,6 +207,13 @@ public final class Host {
 
         try {
             Native.loadAfterIl2cpp();
+            // Bind the recovered offset table to the installed build before any
+            // patch is attempted; a build without a table keeps the module inert.
+            if (!Native.setVersion((int) Gate.installedVersionCode(app))) {
+                refusal = "当前游戏版本没有对应的偏移表，已跳过钩子安装";
+                Log.w(TAG, refusal);
+                return;
+            }
             int rc = 1;
             for (int attempt = 0; attempt < 40 && rc == 1; attempt++) {
                 rc = Native.installOwn();

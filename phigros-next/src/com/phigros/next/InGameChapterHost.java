@@ -45,6 +45,24 @@ import java.util.zip.ZipInputStream;
 public final class InGameChapterHost {
     private static final String TAG = "PhigrosNext";
     private static final Object SYNC_LOCK = new Object();
+    private static volatile boolean syncRunning = false;
+    private static int syncRetryCount = 0;
+    private static final int MAX_SYNC_RETRIES = 3;
+
+    /**
+     * Longest edge for decoded custom covers. Song-select thumbnails are drawn far smaller than
+     * this, and every cover is held resident as raw RGBA until its texture is built, so 512 keeps
+     * a full library at a quarter of the memory 1024 used (1 MB vs 4 MB per cover) with no visible
+     * difference. inSampleSize only halves, so this is the next step below the old value.
+     */
+    private static final int COVER_MAX_DIM = 512;
+
+    /**
+     * Memory budget for pre-decoded song audio kept resident for the session (roughly 6-11 songs).
+     * Songs beyond it still work: they fall back to decoding on demand, exactly as before.
+     */
+    private static final long PREDECODED_AUDIO_BUDGET_BYTES = 256L * 1024L * 1024L;
+    private static long predecodedAudioBytes = 0;
 
     private static volatile int loadedRev = -1;
     private static volatile int loadedCustomChapterCount = 0;
@@ -80,13 +98,52 @@ public final class InGameChapterHost {
 
     public static void syncAndApplyAsync(final Context gameCtx) {
         if (gameCtx == null || !Native.loaded) return;
+        /*
+         * Coalesce: onActivityResumed and backend-ready can both fire while an earlier sync is
+         * still pulling/unpacking. Starting another thread would only repeat the unpack work.
+         * The in-flight sync re-reads the wanted revision under the lock, so nothing is missed.
+         */
+        if (syncRunning) return;
+        syncRunning = true;
         final Context app = gameCtx.getApplicationContext();
         Thread t = new Thread(new Runnable() {
             @Override
             public void run() {
-                syncAndApplyBlocking(app);
+                try {
+                    syncAndApplyBlocking(app);
+                } finally {
+                    syncRunning = false;
+                }
             }
         }, "phigros-chapter-sync");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    /**
+     * If the bundle could not be pulled this time (module app not ready, provider cold), try again
+     * a few times with backoff instead of waiting for the user to leave and re-enter the game.
+     * Bounded so a missing/uninstalled module app can never cause an endless retry loop.
+     */
+    private static void scheduleRetry(final Context gameCtx) {
+        final int attempt;
+        synchronized (SYNC_LOCK) {
+            if (syncRetryCount >= MAX_SYNC_RETRIES) return;
+            attempt = ++syncRetryCount;
+        }
+        final long delayMs = 1500L * attempt;
+        Thread t = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    Thread.sleep(delayMs);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+                if (!syncRunning) syncAndApplyAsync(gameCtx);
+            }
+        }, "phigros-chapter-retry");
         t.setDaemon(true);
         t.start();
     }
@@ -129,12 +186,17 @@ public final class InGameChapterHost {
                 boolean pulledOk = true;
                 if (diskRev != wantedRev || !manifestFile.isFile() || manifestVer < 3) {
                     pulledOk = pullBundleFromModule(gameCtx, rootDir, wantedRev);
-                    if (!pulledOk && !manifestFile.isFile()) {
-                        Log.w(TAG, "failed to pull applied chapters bundle rev=" + wantedRev);
-                        return;
-                    }
                     if (!pulledOk) {
-                        Log.w(TAG, "pull chapters bundle failed rev=" + wantedRev + "; using cached manifest until next retry");
+                        Log.w(TAG, "pull chapters bundle failed rev=" + wantedRev
+                                + (manifestFile.isFile() ? "; keeping cached manifest" : "; no cached manifest"));
+                        if (!manifestFile.isFile()) {
+                            scheduleRetry(gameCtx);
+                            return;
+                        }
+                        /* Cached data stays fully usable; just remember to retry for the newer rev. */
+                        scheduleRetry(gameCtx);
+                    } else {
+                        synchronized (SYNC_LOCK) { syncRetryCount = 0; }
                     }
                 }
                 if (!manifestFile.isFile()) return;
@@ -145,6 +207,7 @@ public final class InGameChapterHost {
 
                 Native.clearChapters();
                 songMusicFiles.clear();
+                predecodedAudioBytes = 0;
 
                 int customSongCount = 0;
                 if (songs != null) {
@@ -182,14 +245,19 @@ public final class InGameChapterHost {
                         if (!musicEntry.isEmpty()) {
                             File mf = new File(rootDir, musicEntry);
                             if (mf.isFile() && mf.length() > 128L) {
-                                songMusicFiles.put(songsId, mf);
-                                songMusicFiles.put("PNX_MUSIC_" + id, mf);
+                                if (musicEntry.endsWith(".pnxp")) {
+                                    /* Pre-decoded at apply time: publish the samples so playback never decodes. */
+                                    publishPnxpToNative(songsId, mf);
+                                } else {
+                                    songMusicFiles.put(songsId, mf);
+                                    songMusicFiles.put("PNX_MUSIC_" + id, mf);
+                                }
                             }
                         }
 
                         String coverEntry = so.optString("coverEntry", "");
                         if (!coverEntry.isEmpty()) {
-                            uploadCoverFile("PNX_COVER_SONG_" + id, new File(rootDir, coverEntry), 1024);
+                            uploadCoverFile("PNX_COVER_SONG_" + id, new File(rootDir, coverEntry), COVER_MAX_DIM);
                         }
 
                         Native.addCustomSong(
@@ -225,7 +293,7 @@ public final class InGameChapterHost {
                         String coverKey = "";
                         if (!coverEntry.isEmpty()) {
                             coverKey = "PNX_COVER_CH_" + id;
-                            if (!uploadCoverFile(coverKey, new File(rootDir, coverEntry), 1024)) {
+                            if (!uploadCoverFile(coverKey, new File(rootDir, coverEntry), COVER_MAX_DIM)) {
                                 coverKey = "";
                             }
                         }
@@ -337,11 +405,22 @@ public final class InGameChapterHost {
             }
         }
 
+        /*
+         * Atomic unpack: extract into a sibling temp dir first, validate manifest.json is parseable,
+         * then swap it in. A failure midway (interrupted FD, disk full) therefore never destroys the
+         * previously working data, which used to cause "custom chapters vanished after a bad sync".
+         */
+        File staging = new File(destDir.getParentFile(), destDir.getName() + ".staging");
+        File backup = new File(destDir.getParentFile(), destDir.getName() + ".backup");
         try {
-            if (destDir.exists()) deleteRecursive(destDir);
-            destDir.mkdirs();
+            deleteRecursive(staging);
+            if (!staging.mkdirs()) {
+                Log.e(TAG, "cannot create chapter staging dir");
+                return false;
+            }
 
             byte[] buf = new byte[65536];
+            int extracted = 0;
             try (FileInputStream fis = new FileInputStream(pfd.getFileDescriptor());
                  ZipInputStream zis = new ZipInputStream(fis)) {
                 ZipEntry entry;
@@ -350,26 +429,104 @@ public final class InGameChapterHost {
                         String leaf = entry.getName();
                         int slash = leaf.lastIndexOf('/');
                         if (slash >= 0) leaf = leaf.substring(slash + 1);
-                        if (!leaf.isEmpty() && !leaf.contains("..")) {
-                            File out = new File(destDir, leaf);
+                        if (!leaf.isEmpty() && !leaf.contains("..") && leaf.indexOf('/') < 0 && leaf.indexOf('\\') < 0) {
+                            File out = new File(staging, leaf);
                             try (FileOutputStream fos = new FileOutputStream(out)) {
                                 int n;
                                 while ((n = zis.read(buf)) > 0) fos.write(buf, 0, n);
                             }
+                            extracted++;
                         }
                     }
                     zis.closeEntry();
                 }
             }
-            try (FileOutputStream fos = new FileOutputStream(new File(destDir, "rev.txt"))) {
+            if (extracted == 0) {
+                Log.w(TAG, "chapters bundle contained no files");
+                deleteRecursive(staging);
+                return false;
+            }
+            File stagedManifest = new File(staging, "manifest.json");
+            if (!stagedManifest.isFile()) {
+                Log.w(TAG, "chapters bundle has no manifest.json");
+                deleteRecursive(staging);
+                return false;
+            }
+            try {
+                new JSONObject(new String(Files.readAllBytes(stagedManifest.toPath()), StandardCharsets.UTF_8));
+            } catch (Throwable t) {
+                Log.w(TAG, "chapters bundle manifest.json is corrupt", t);
+                deleteRecursive(staging);
+                return false;
+            }
+            try (FileOutputStream fos = new FileOutputStream(new File(staging, "rev.txt"))) {
                 fos.write(Integer.toString(rev).getBytes(StandardCharsets.UTF_8));
             }
+
+            /* Swap: current -> backup, staging -> current, then drop backup. */
+            deleteRecursive(backup);
+            if (destDir.exists() && !destDir.renameTo(backup)) {
+                Log.w(TAG, "cannot move current chapter dir aside; replacing in place");
+                deleteRecursive(destDir);
+            }
+            if (!staging.renameTo(destDir)) {
+                Log.e(TAG, "cannot promote chapter staging dir");
+                deleteRecursive(staging);
+                if (backup.exists() && !destDir.exists()) backup.renameTo(destDir);
+                return false;
+            }
+            deleteRecursive(backup);
             return true;
         } catch (Throwable t) {
             Log.e(TAG, "unpack chapters bundle failed", t);
+            deleteRecursive(staging);
+            if (backup.exists() && !destDir.exists()) backup.renameTo(destDir);
             return false;
         } finally {
             try { pfd.close(); } catch (Throwable ignored) {}
+        }
+    }
+
+    /**
+     * Parses a .pnxp file (see PhiraChartBundleBuilder) and hands its PCM to native under the
+     * PNX_MUSIC_ lookup key that the set_Clip hook uses for both preview and play. Runs on the sync
+     * thread; the file is read once and never touched again at play time.
+     */
+    private static void publishPnxpToNative(String songsId, File pnxp) {
+        try {
+            if (!pnxp.isFile()) return;
+            long fileLen = pnxp.length();
+            if (fileLen <= 16L) return;
+            /* Read the 16-byte header only; the PCM body stays out of the Java heap. */
+            byte[] head = new byte[16];
+            try (java.io.InputStream in = new java.io.FileInputStream(pnxp)) {
+                if (in.read(head) != 16) return;
+                if (head[0] != 'P' || head[1] != 'N' || head[2] != 'X' || head[3] != 'P') return;
+            }
+            ByteBuffer bb = ByteBuffer.wrap(head).order(ByteOrder.LITTLE_ENDIAN);
+            int rate = bb.getInt(4);
+            int ch = bb.getInt(8);
+            int total = bb.getInt(12);
+            if (rate <= 0 || ch <= 0 || total <= 0) return;
+            long bytes = (long) total * 2L;
+            if (16L + bytes > fileLen) return;
+            if (predecodedAudioBytes + bytes > PREDECODED_AUDIO_BUDGET_BYTES) {
+                Log.i(TAG, "pre-decoded audio budget reached; " + songsId + " will decode on demand");
+                return;
+            }
+            String musicKey = "PNX_MUSIC_" + songsId.substring("PNX_SONG_".length());
+            /*
+             * Let native read the file. The old path materialised the whole .pnxp as byte[]
+             * and then as short[], so a 22 MB file was on the Java heap twice at once and
+             * pushed the game past the 256 MB heap ceiling.
+             */
+            if (Native.publishPredecodedAudioFile(musicKey, pnxp.getAbsolutePath())) {
+                predecodedAudioBytes += bytes;
+            } else {
+                Log.w(TAG, "publish pre-decoded audio failed for " + songsId);
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "publish pre-decoded audio failed for " + songsId + ": " + t.getMessage());
         }
     }
 
@@ -389,18 +546,38 @@ public final class InGameChapterHost {
         try {
             int w = bmp.getWidth();
             int h = bmp.getHeight();
-            int[] argb = new int[w * h];
-            bmp.getPixels(argb, 0, w, 0, 0, w, h);
-            byte[] rgba = new byte[w * h * 4];
-            int dst = 0;
-            for (int y = h - 1; y >= 0; y--) {
-                int row = y * w;
-                for (int x = 0; x < w; x++) {
-                    int px = argb[row + x];
-                    rgba[dst++] = (byte) ((px >>> 16) & 0xFF);
-                    rgba[dst++] = (byte) ((px >>> 8) & 0xFF);
-                    rgba[dst++] = (byte) (px & 0xFF);
-                    rgba[dst++] = (byte) ((px >>> 24) & 0xFF);
+            /*
+             * Android packs ARGB_8888 as a little-endian int in native memory, so the raw bytes are
+             * R,G,B,A in order - exactly the layout the native side wants. copyPixelsToBuffer writes
+             * those raw bytes, letting us skip the int[] pass entirely. On a (hypothetical) big-endian
+             * device fall back to the portable per-pixel path so colours can never come out swapped.
+             * Rows are flipped to match Unity's bottom-left origin either way.
+             */
+            int rowBytes = w * 4;
+            byte[] rgba = new byte[rowBytes * h];
+            if (ByteOrder.nativeOrder() == ByteOrder.LITTLE_ENDIAN) {
+                ByteBuffer src = ByteBuffer.allocateDirect(rowBytes * h).order(ByteOrder.LITTLE_ENDIAN);
+                bmp.copyPixelsToBuffer(src);
+                src.rewind();
+                byte[] row = new byte[rowBytes];
+                for (int y = 0; y < h; y++) {
+                    src.position((h - 1 - y) * rowBytes);
+                    src.get(row);
+                    System.arraycopy(row, 0, rgba, y * rowBytes, rowBytes);
+                }
+            } else {
+                int[] argb = new int[w * h];
+                bmp.getPixels(argb, 0, w, 0, 0, w, h);
+                int dst = 0;
+                for (int y = h - 1; y >= 0; y--) {
+                    int row = y * w;
+                    for (int x = 0; x < w; x++) {
+                        int px = argb[row + x];
+                        rgba[dst++] = (byte) ((px >>> 16) & 0xFF);
+                        rgba[dst++] = (byte) ((px >>> 8) & 0xFF);
+                        rgba[dst++] = (byte) (px & 0xFF);
+                        rgba[dst++] = (byte) ((px >>> 24) & 0xFF);
+                    }
                 }
             }
             Native.uploadChapterCover(coverKey, rgba, w, h);

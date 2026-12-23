@@ -5,8 +5,10 @@ import android.content.SharedPreferences;
 
 /**
  * Unified settings & optional save-request queue shared between:
- *  - Standalone Module App (com.phigros.next) via LSPosed/Vector MODE_WORLD_READABLE
- *  - Hooked Game Process (com.PigeonGames.Phigros) via XSharedPreferences
+ *  - Standalone Module App (com.phigros.next) via modern libxposed RemotePreferences
+ *  - Hooked Game Process (com.PigeonGames.Phigros) via XposedModule.getRemotePreferences
+ *
+ * Keeps zero direct Xposed/libxposed imports so embedded offline mode stays completely decoupled.
  *
  * Menu trigger mode (strict 1-of-3, shared with in-game menu for offline-mod parity):
  *  - 0: Floating button (best for emulators without volume keys)
@@ -16,6 +18,34 @@ import android.content.SharedPreferences;
 public final class Store {
     public static final String MODULE_PKG = "com.phigros.next";
     public static final String PREFS_NAME = "config";
+
+    public interface RemotePrefsListener {
+        void onRemotePrefsChanged(boolean ready);
+    }
+
+    private static volatile SharedPreferences remotePrefs;
+    private static final java.util.concurrent.CopyOnWriteArraySet<RemotePrefsListener> remoteListeners =
+            new java.util.concurrent.CopyOnWriteArraySet<>();
+
+    public static void setRemotePreferences(SharedPreferences prefs) {
+        remotePrefs = prefs;
+        boolean ready = prefs != null;
+        for (RemotePrefsListener l : remoteListeners) {
+            try { l.onRemotePrefsChanged(ready); } catch (Throwable ignored) {}
+        }
+    }
+
+    public static boolean isRemotePrefsReady() {
+        return remotePrefs != null;
+    }
+
+    public static void addRemotePrefsListener(RemotePrefsListener listener) {
+        if (listener != null) remoteListeners.add(listener);
+    }
+
+    public static void removeRemotePrefsListener(RemotePrefsListener listener) {
+        if (listener != null) remoteListeners.remove(listener);
+    }
 
     /**
      * Set true at startup by OfflineApplication in the standalone offline modded edition.
@@ -87,20 +117,18 @@ public final class Store {
 
     private Store() {}
 
-    @SuppressWarnings("deprecation")
     public static SharedPreferences openModulePrefs(Context context, boolean[] outWorldReadable) {
         if (EMBEDDED_OFFLINE_MODE) {
             if (outWorldReadable != null && outWorldReadable.length > 0) outWorldReadable[0] = true;
             return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
         }
-        try {
-            SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_WORLD_READABLE);
+        SharedPreferences remote = remotePrefs;
+        if (remote != null) {
             if (outWorldReadable != null && outWorldReadable.length > 0) outWorldReadable[0] = true;
-            return prefs;
-        } catch (SecurityException notHookedYet) {
-            if (outWorldReadable != null && outWorldReadable.length > 0) outWorldReadable[0] = false;
-            return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+            return remote;
         }
+        if (outWorldReadable != null && outWorldReadable.length > 0) outWorldReadable[0] = false;
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
     }
 
     public static Store loadModule(Context moduleContext) {
@@ -111,31 +139,19 @@ public final class Store {
         return s;
     }
 
-    /** Isolated helper so ART never resolves XSharedPreferences in embedded offline mode. */
-    private static final class XposedPrefsReader {
-        static Store readModule() {
-            try {
-                de.robv.android.xposed.XSharedPreferences xsp =
-                        new de.robv.android.xposed.XSharedPreferences(MODULE_PKG, PREFS_NAME);
-                xsp.makeWorldReadable();
-                xsp.reload();
-                if (xsp.getFile() != null && xsp.getFile().canRead()) {
-                    Store mod = readFrom(xsp);
-                    mod.worldReadable = true;
-                    return mod;
-                }
-            } catch (Throwable ignored) {}
-            return null;
-        }
-    }
-
     public static Store load(Context hostContext) {
-        Store mod;
+        Store mod = null;
         if (EMBEDDED_OFFLINE_MODE) {
             mod = readFrom(hostContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE));
             mod.worldReadable = true;
         } else {
-            mod = XposedPrefsReader.readModule();
+            SharedPreferences remote = remotePrefs;
+            if (remote != null) {
+                try {
+                    mod = readFrom(remote);
+                    mod.worldReadable = true;
+                } catch (Throwable ignored) {}
+            }
         }
         SharedPreferences localSp = hostContext.getSharedPreferences("phigros_next", Context.MODE_PRIVATE);
         Store local = readFrom(localSp);
@@ -224,8 +240,13 @@ public final class Store {
     public boolean saveModule(Context moduleContext) {
         boolean[] wr = new boolean[1];
         SharedPreferences prefs = openModulePrefs(moduleContext, wr);
-        worldReadable = wr[0];
         writeTo(prefs);
+        if (remotePrefs != null && prefs != moduleContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)) {
+            try {
+                writeTo(moduleContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE));
+            } catch (Throwable ignored) {}
+        }
+        worldReadable = wr[0];
         return worldReadable;
     }
 
@@ -237,11 +258,13 @@ public final class Store {
     }
 
     public static void saveActiveSkinId(Context moduleContext, String skinId) {
+        String val = (skinId == null || skinId.isEmpty()) ? "default" : skinId;
         try {
-            openModulePrefs(moduleContext, null)
-                    .edit()
-                    .putString("active_skin_id", (skinId == null || skinId.isEmpty()) ? "default" : skinId)
-                    .commit();
+            openModulePrefs(moduleContext, null).edit().putString("active_skin_id", val).commit();
+            if (remotePrefs != null) {
+                moduleContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                        .edit().putString("active_skin_id", val).commit();
+            }
         } catch (Throwable ignored) {}
     }
 
@@ -250,6 +273,10 @@ public final class Store {
             SharedPreferences sp = openModulePrefs(moduleContext, null);
             int next = Math.max(0, sp.getInt("chapters_rev", 0)) + 1;
             sp.edit().putInt("chapters_rev", next).commit();
+            if (remotePrefs != null) {
+                moduleContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                        .edit().putInt("chapters_rev", next).commit();
+            }
             return next;
         } catch (Throwable ignored) {
             return 1;

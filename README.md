@@ -1,8 +1,15 @@
-# Phigros 离线直装修改版 · v2.0.4（4.1.0 arm64）
+# Phigros 离线直装修改版 · v2.0.5（4.2.0 arm64）
 
-面向 **Phigros 4.1.0（Build 161, `arm64-v8a`）** 的**免 Root、独立共存离线直装修改版**全新重构。本版本彻底废弃旧版架构，采用与 [Phigros Next](https://github.com/yskzctx/phigros-next) 同源的 MIUIX 液态玻璃控制端与原生 ARM64 Hook 引擎，内嵌进独立包名 `com.PigeonGames.Phigros.offline`，断网隔离运行且不覆盖官服本地存档。
+面向 **Phigros 4.2.0（Build 163, `arm64-v8a`）** 的**免 Root、独立共存离线直装修改版**。采用与 [Phigros Next](https://github.com/yskzctx/phigros-next) 同源的 MIUIX 液态玻璃控制端与原生 ARM64 Hook 引擎，内嵌进独立包名 `com.PigeonGames.Phigros.offline`，断网隔离运行且不覆盖官服本地存档。
 
 ---
+
+## v2.0.5 更新内容
+
+- **内置 Phigros 4.2.0 (Build 163)**：重新推导玩法钩子与皮肤 / 自制章节引擎的全部偏移（`ScoreControl` / `LevelResultInfo` 等字段布局经核验与 4.1.0 一致），原生引擎与曲库 / 收藏品数据全面适配 4.2.0。
+- **曲库适配 4.2.0**：新增 `Rizline` 精选集章节与 `Written Lines` / `Pierrot Fixer` / `Never Say Goodbye` 三首新曲（共 10 张新谱），全量曲库更新至 **1082 张谱面**。
+- **收藏品库适配 4.2.0**：全解锁 / 全 AP 模板补齐新曲绘解锁；经对游戏 `level0` 解锁表与 `catalog.json` 逐字节核验，4.2.0 未新增收藏品 / 头像 / 章节解锁旗标，原有 320 收藏品、109 头像保持不变。
+- **版本对齐**：About、设备诊断与游戏内状态栏统一显示离线版 `v2.0.5 (Build 164)`，并单独标注目标游戏 `Phigros 4.2.0 (Build 163)`。
 
 ## v2.0.4 更新内容
 
@@ -53,28 +60,29 @@
 
 ---
 
-## 分卷压缩包下载与安装指南（Releases v2.0.0）
+## 分卷压缩包下载与安装指南（Releases v2.0.5）
 
-由于 GitHub Release 单文件大小限制，完整离线版 APK（约 2.36 GiB）被拆分为 **标准 PKWARE 存储分卷压缩包**。请下载最新 Release 中的全部 4 个文件到**同一目录**：
+由于 GitHub Release 单文件大小限制，完整离线版 APK（约 2.38 GiB）被拆分为 **4 个 7-Zip 存储分卷**。请下载最新 Release 中的全部 4 个分卷到**同一目录**：
 
-- `Phigros-Offline-4.1.0-arm64.z01`
-- `Phigros-Offline-4.1.0-arm64.z02`
-- `Phigros-Offline-4.1.0-arm64.zip`
-- `SHA256SUMS.txt`（可选校验文件）
+- `Phigros-Offline-4.2.0-arm64.zip.001`
+- `Phigros-Offline-4.2.0-arm64.zip.002`
+- `Phigros-Offline-4.2.0-arm64.zip.003`
+- `Phigros-Offline-4.2.0-arm64.zip.004`
+- `SHA256SUMS-offline-v2.0.5.txt`（校验文件，含各分卷与合并后 APK 的 SHA-256）
 
 ### 手机端（推荐）
-1. 使用 **ZArchiver** 或 **MT 管理器** 进入下载目录（确保 `.z01`、`.z02`、`.zip` 均在同一文件夹且文件名未被浏览器重命名）。
-2. **不要解压 `.z01` 或 `.z02`** —— 直接点击 **`Phigros-Offline-4.1.0-arm64.zip`** 并选择「解压到当前目录」。
-3. 解压得到完整的 `Phigros-Offline-4.1.0-arm64.apk`，核对 SHA-256（可选）后直接点击安装即可。
+1. 使用 **ZArchiver** 或 **MT 管理器** 进入下载目录（确保 `.001`~`.004` 均在同一文件夹且文件名未被浏览器重命名）。
+2. 点击 **`Phigros-Offline-4.2.0-arm64.zip.001`** 并选择「解压到当前目录」（分卷会自动合并）。
+3. 解压得到完整的 `Phigros-Offline-4.2.0-arm64.apk`，核对 SHA-256（可选）后直接点击安装即可。
 
 ### 电脑端
-- 使用 **7-Zip** / **WinRAR** / **Bandizip** 右键 **`Phigros-Offline-4.1.0-arm64.zip`** 执行解压，即可得到完整 APK。
+- 使用 **7-Zip** / **WinRAR** / **Bandizip** 右键 **`Phigros-Offline-4.2.0-arm64.zip.001`** 执行解压，即可得到完整 APK。
 
 ---
 
 ## 从源码自行构建（Developers Only）
 
-仓库遵守开源边界，**不含**原版游戏的 `assets/`、原生库及签名密钥。请自行准备原版 `Phigros 4.1.0 (161) arm64` APK 与解包资源目录：
+仓库遵守开源边界，**不含**原版游戏的 `assets/`、原生库及签名密钥。请自行准备原版 `Phigros 4.2.0 (163) arm64` APK 与解包资源目录：
 
 1. 编译模块本体以验证双模式代码：
    ```bash
@@ -86,9 +94,9 @@
    # 在 phigros-offline-next/local.properties 配置 sdk.dir 与 phigros.decResDir
    cd phigros-offline-next
    gradle assembleRelease
-   python tools/strip_overlap_dex.py --shell-apk <shell.apk> --base-apk <Phigros-4.1.0.apk> --out-dex build/classes3.dex --apktool-jar <apktool.jar>
+   python tools/strip_overlap_dex.py --shell-apk <shell.apk> --base-apk <Phigros-4.2.0.apk> --out-dex build/classes3.dex --apktool-jar <apktool.jar>
    # 设置环境变量 PHIGROS_KEYSTORE_PASSWORD 后运行：
-   python tools/assemble_offline_apk.py --shell-apk <shell.apk> --extra-dex build/classes3.dex --base-apk <Phigros-4.1.0.apk> --out-apk Phigros-Offline-4.1.0-arm64.apk --keystore <keystore.jks> --key-alias <alias>
+   python tools/assemble_offline_apk.py --shell-apk <shell.apk> --extra-dex build/classes3.dex --base-apk <Phigros-4.2.0.apk> --out-apk Phigros-Offline-4.2.0-arm64.apk --keystore <keystore.jks> --key-alias <alias>
    ```
 
 ---

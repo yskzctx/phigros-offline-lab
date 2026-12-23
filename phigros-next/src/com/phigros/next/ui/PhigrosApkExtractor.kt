@@ -8,6 +8,7 @@ import android.util.LruCache
 import com.phigros.next.ModuleAssets
 import com.phigros.next.RksEngine
 import com.phigros.next.Store
+import com.phigros.next.TargetGame
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -144,7 +145,8 @@ object PhigrosApkExtractor {
         "\\ChapterWaveatTitle" to "WAVEAT 精选集",
         "\\ChapterGoodTitle" to "GOOD 精选集",
         "\\ChapterHyunTitle" to "HyuN 精选集",
-        "\\ChapterRSTTitle" to "Rising Sun Traxx 精选集"
+        "\\ChapterRSTTitle" to "Rising Sun Traxx 精选集",
+        "\\ChapterRizlineTitle" to "Rizline 精选集"
     )
 
     private val SUBTITLE_MAP = mapOf(
@@ -204,6 +206,8 @@ object PhigrosApkExtractor {
 
         val buf = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN)
         var pos = anchorIdx - 4
+        // 4.2.0 (163) appended one u32 to each song's levelMods/flags tail (24 -> 28).
+        val songTail = if (stamp.versionCode >= 163) 28 else 24
 
         fun readU32(): Int {
             val v = buf.getInt(pos)
@@ -311,7 +315,7 @@ object PhigrosApkExtractor {
                             readStrArray()
                         }
                         readStrArray() // judgeLineImages
-                        pos += 24 // levelMods/flags tail
+                        pos += songTail // levelMods/flags tail (24 on 4.1.0, 28 on 4.2.0)
                         if (pos > raw.size) throw IllegalStateException("eof")
                         pool.add(
                             ExtractedSong(
@@ -1136,7 +1140,7 @@ object ModuleCacheHub {
         memRksCharts?.let { return it to memMaxRks }
         synchronized(lock) {
             memRksCharts?.let { return it to memMaxRks }
-            val charts = ModuleAssets.open(context, "chart-catalog.tsv").use { RksEngine.parseCatalog(it) }
+            val charts = ModuleAssets.open(context, TargetGame.chartCatalog(context)).use { RksEngine.parseCatalog(it) }
             val maxR = RksEngine.maximumRks(charts)
             memRksCharts = charts
             memMaxRks = maxR

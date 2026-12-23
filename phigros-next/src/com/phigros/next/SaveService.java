@@ -189,7 +189,7 @@ public final class SaveService {
     /* ---- Inspect ---- */
 
     public static Summary inspect(Context context) throws Exception {
-        try (InputStream catIn = ModuleAssets.open(context, "chart-catalog.tsv")) {
+        try (InputStream catIn = ModuleAssets.open(context, TargetGame.chartCatalog(context))) {
             return inspectFile(playerPrefsFile(context), RksEngine.parseCatalog(catIn));
         }
     }
@@ -230,8 +230,8 @@ public final class SaveService {
     public static synchronized int applyFullUnlock(Context context, UnlockOptions options) throws Exception {
         String templateXml;
         List<RksEngine.Chart> catalog;
-        try (InputStream tplIn = ModuleAssets.open(context, "all-ap-410.xml");
-             InputStream catIn = ModuleAssets.open(context, "chart-catalog.tsv")) {
+        try (InputStream tplIn = ModuleAssets.open(context, TargetGame.allApTemplate(context));
+             InputStream catIn = ModuleAssets.open(context, TargetGame.chartCatalog(context))) {
             templateXml = SaveCrypto.readUtf8(tplIn);
             catalog = RksEngine.parseCatalog(catIn);
         }
@@ -261,8 +261,8 @@ public final class SaveService {
     public static synchronized float applyTargetRks(Context context, float targetRks, UnlockOptions extraUnlocks) throws Exception {
         String templateXml;
         List<RksEngine.Chart> catalog;
-        try (InputStream tplIn = ModuleAssets.open(context, "all-ap-410.xml");
-             InputStream catIn = ModuleAssets.open(context, "chart-catalog.tsv")) {
+        try (InputStream tplIn = ModuleAssets.open(context, TargetGame.allApTemplate(context));
+             InputStream catIn = ModuleAssets.open(context, TargetGame.chartCatalog(context))) {
             templateXml = SaveCrypto.readUtf8(tplIn);
             catalog = RksEngine.parseCatalog(catIn);
         }

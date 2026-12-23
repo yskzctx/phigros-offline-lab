@@ -281,7 +281,7 @@ public final class SaveBridgeProvider extends ContentProvider {
         File[] files = dir.listFiles();
         if (files == null || files.length == 0) return Collections.emptyList();
         List<RksEngine.Chart> catalog = null;
-        try (InputStream in = ModuleAssets.open(ctx, "chart-catalog.tsv")) {
+        try (InputStream in = ModuleAssets.open(ctx, TargetGame.chartCatalog(ctx))) {
             catalog = RksEngine.parseCatalog(in);
         } catch (Throwable ignored) {}
 

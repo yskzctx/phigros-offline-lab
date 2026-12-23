@@ -24,34 +24,36 @@
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
-#include "hooks161.h"
+#include "version_spec.h"
 #include "policy.h"
 
 #define LOG(...)  __android_log_print(ANDROID_LOG_INFO, "PhigrosNext", __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "PhigrosNext", __VA_ARGS__)
 
-/* Verified ScoreControl & LevelResultInfo field offsets for Phigros 4.1.0 (161)
- * from Il2CppMetadataRegistration. */
-#define SC_COMBO         0x4c
-#define SC_IS_AP         0x50
-#define SC_IS_FC         0x51
-#define SC_MAX_COMBO     0x54
-#define SC_PERFECT       0x58
-#define SC_GOOD          0x5c
-#define SC_BAD           0x60
-#define SC_MISS          0x64
-#define SC_EARLY         0x68
-#define SC_LATE          0x6c
+/* The build being hooked selects the offset table in version_spec.h; every
+ * heap read below resolves through g_ver so a new game build is one table. */
+static const VersionSpec *g_ver;
 
-#define RES_INT_SCORE    0x10
-#define RES_PERCENT      0x18
-#define RES_PERFECT      0x1c
-#define RES_GOOD         0x20
-#define RES_BAD          0x24
-#define RES_MISS         0x28
-#define RES_EARLY        0x2c
-#define RES_LATE         0x30
-#define RES_MAX_COMBO    0x34
+#define SC_COMBO         (g_ver->sc_combo)
+#define SC_IS_AP         (g_ver->sc_is_ap)
+#define SC_IS_FC         (g_ver->sc_is_fc)
+#define SC_MAX_COMBO     (g_ver->sc_max_combo)
+#define SC_PERFECT       (g_ver->sc_perfect)
+#define SC_GOOD          (g_ver->sc_good)
+#define SC_BAD           (g_ver->sc_bad)
+#define SC_MISS          (g_ver->sc_miss)
+#define SC_EARLY         (g_ver->sc_early)
+#define SC_LATE          (g_ver->sc_late)
+
+#define RES_INT_SCORE    (g_ver->res_score)
+#define RES_PERCENT      (g_ver->res_percent)
+#define RES_PERFECT      (g_ver->res_perfect)
+#define RES_GOOD         (g_ver->res_good)
+#define RES_BAD          (g_ver->res_bad)
+#define RES_MISS         (g_ver->res_miss)
+#define RES_EARLY        (g_ver->res_early)
+#define RES_LATE         (g_ver->res_late)
+#define RES_MAX_COMBO    (g_ver->res_max_combo)
 
 typedef int (*HookFn)(void *, void *, void **);
 typedef int (*UnhookFn)(void *);
@@ -113,11 +115,6 @@ static inline uint8_t *u8_at(void *obj, size_t off) { return (uint8_t *) obj + o
 #include "skin_engine.h"
 #include "chapter_engine.h"
 #include "autoplay_engine.h"
-
-/* Bad is not one of the nine gameplay hooks in hooks161.h; 4.1.0 keeps it at 0x1d89dcc. */
-static const unsigned char bad_prefix[16] = {
-    0xe9,0x23,0xbd,0x6d,0xfe,0x0b,0x00,0xf9,0xf4,0x4f,0x02,0xa9,0x74,0x37,0x01,0x90};
-static const unsigned long bad_rva = 0x1d89dcc;
 
 typedef struct {
     int combo;
@@ -201,6 +198,7 @@ static void miss_hook(void *score, float code, const void *method) {
 }
 
 static void apply_forced(void *out) {
+    if (!g_ver) return;
     if (__builtin_expect(!out || !atomic_load_explicit(&force_on, memory_order_relaxed), 1)) return;
     *i32_at(out, RES_INT_SCORE) = atomic_load_explicit(&force_score, memory_order_relaxed);
     *f32_at(out, RES_PERCENT) = (float) atomic_load_explicit(&force_accuracy, memory_order_relaxed) / 100.f;
@@ -227,14 +225,18 @@ static void *result_hook(void *score, const void *method) {
 }
 
 static bool prologues_match(uintptr_t base) {
-    for (int i = 0; i < HOOK_COUNT; i++) {
-        const unsigned char *at = (const unsigned char *) (base + hooks161[i].rva);
-        if (memcmp(at, hooks161[i].prefix, 16) != 0) {
-            LOGE("prologue mismatch %s", hooks161[i].name);
+    if (!g_ver) {
+        LOGE("no version spec selected; refusing to verify prologues");
+        return false;
+    }
+    for (int i = 0; i < g_ver->hook_count; i++) {
+        const unsigned char *at = (const unsigned char *) (base + g_ver->hooks[i].rva);
+        if (memcmp(at, g_ver->hooks[i].prefix, 16) != 0) {
+            LOGE("prologue mismatch %s", g_ver->hooks[i].name);
             return false;
         }
     }
-    if (memcmp((const unsigned char *) (base + bad_rva), bad_prefix, 16) != 0) {
+    if (memcmp((const unsigned char *) (base + g_ver->bad_rva), g_ver->bad_prefix, 16) != 0) {
         LOGE("prologue mismatch bad");
         return false;
     }
@@ -361,15 +363,15 @@ static int install_own(void) {
     }
 
     struct { unsigned long rva; const unsigned char *prefix; unsigned mask; void *hook; void **original; } specs[OWN_HOOK_COUNT] = {
-        {hooks161[HOOK_GOOD].rva,    hooks161[HOOK_GOOD].prefix,    hooks161[HOOK_GOOD].relocate_mask,    (void *) good_hook,               (void **) &good_original},
-        {hooks161[HOOK_MISS].rva,    hooks161[HOOK_MISS].prefix,    hooks161[HOOK_MISS].relocate_mask,    (void *) miss_hook,               (void **) &miss_original},
-        {hooks161[HOOK_RESULT].rva,  hooks161[HOOK_RESULT].prefix,  hooks161[HOOK_RESULT].relocate_mask,  (void *) result_hook,             (void **) &result_original},
-        {bad_rva,                    bad_prefix,                    8,                                    (void *) bad_hook,                (void **) &bad_original},
-        {hooks161[0].rva,            hooks161[0].prefix,            hooks161[0].relocate_mask,            (void *) click_judge_hook,        (void **) &click_judge_original},
-        {hooks161[1].rva,            hooks161[1].prefix,            hooks161[1].relocate_mask,            (void *) drag_judge_hook,         (void **) &drag_judge_original},
-        {hooks161[2].rva,            hooks161[2].prefix,            hooks161[2].relocate_mask,            (void *) flick_judge_hook,        (void **) &flick_judge_original},
-        {hooks161[3].rva,            hooks161[3].prefix,            hooks161[3].relocate_mask,            (void *) hold_judge_hook,         (void **) &hold_judge_original},
-        {hooks161[HOOK_PERFECT].rva, hooks161[HOOK_PERFECT].prefix, hooks161[HOOK_PERFECT].relocate_mask, (void *) perfect_hook,            (void **) &perfect_original},
+        {g_ver->hooks[g_ver->idx_good].rva,    g_ver->hooks[g_ver->idx_good].prefix,    g_ver->hooks[g_ver->idx_good].relocate_mask,    (void *) good_hook,               (void **) &good_original},
+        {g_ver->hooks[g_ver->idx_miss].rva,    g_ver->hooks[g_ver->idx_miss].prefix,    g_ver->hooks[g_ver->idx_miss].relocate_mask,    (void *) miss_hook,               (void **) &miss_original},
+        {g_ver->hooks[g_ver->idx_result].rva,  g_ver->hooks[g_ver->idx_result].prefix,  g_ver->hooks[g_ver->idx_result].relocate_mask,  (void *) result_hook,             (void **) &result_original},
+        {g_ver->bad_rva,                    g_ver->bad_prefix,                    g_ver->relocate_bad,                                    (void *) bad_hook,                (void **) &bad_original},
+        {g_ver->hooks[0].rva,            g_ver->hooks[0].prefix,            g_ver->hooks[0].relocate_mask,            (void *) click_judge_hook,        (void **) &click_judge_original},
+        {g_ver->hooks[1].rva,            g_ver->hooks[1].prefix,            g_ver->hooks[1].relocate_mask,            (void *) drag_judge_hook,         (void **) &drag_judge_original},
+        {g_ver->hooks[2].rva,            g_ver->hooks[2].prefix,            g_ver->hooks[2].relocate_mask,            (void *) flick_judge_hook,        (void **) &flick_judge_original},
+        {g_ver->hooks[3].rva,            g_ver->hooks[3].prefix,            g_ver->hooks[3].relocate_mask,            (void *) hold_judge_hook,         (void **) &hold_judge_original},
+        {g_ver->hooks[g_ver->idx_perfect].rva, g_ver->hooks[g_ver->idx_perfect].prefix, g_ver->hooks[g_ver->idx_perfect].relocate_mask, (void *) perfect_hook,            (void **) &perfect_original},
         {SKIN_RVA_SE_PLAYHIT,        se_playhit_prefix,             0,                                    (void *) se_playhit_hook,         (void **) &se_playhit_original},
         {SKIN_RVA_SE_PLAYUNITYFX,    se_playunityfx_prefix,         4,                                    (void *) se_playunityfx_hook,     (void **) &se_playunityfx_original},
         {SKIN_RVA_DT_UPDATE,         dt_update_prefix,              8,                                    (void *) dt_update_hook,          (void **) &dt_update_original},
@@ -390,9 +392,17 @@ static int install_own(void) {
         {CH_RVA_TEXTASSET_GET_TEXT,  ch_textasset_gettext_prefix,   4,                                    (void *) ch_textasset_gettext_hook,(void **) &ch_textasset_gettext_original},
     };
 
+    /* Skin / custom-chapter engines own a separate RVA table; when the selected
+     * build has not recovered them yet, drop those slots instead of patching a
+     * wrong address. */
+    if (!g_ver->ext_engines) {
+        for (int i = 9; i < OWN_HOOK_COUNT; i++) specs[i].rva = 0;
+    }
+
     /* Step 1: Build all trampolines in the single RW pool page before touching libil2cpp. */
     void *tramps[OWN_HOOK_COUNT] = {0};
     for (int i = 0; i < OWN_HOOK_COUNT; i++) {
+        if (!specs[i].rva) continue;
         uint32_t *slot = (uint32_t *) (tramp_pool + (size_t) i * 128);
         int rc = patch_one_into(base, specs[i].rva, specs[i].prefix, specs[i].mask, slot, &tramps[i]);
         if (rc != 0) {
@@ -410,6 +420,7 @@ static int install_own(void) {
     il2cpp_base = base;
     own_done_count = 0;
     for (int i = 0; i < OWN_HOOK_COUNT; i++) {
+        if (!specs[i].rva) continue;
         unsigned char *target = (unsigned char *) (base + specs[i].rva);
         memcpy(own_saved[i], target, 16);
         own_rvas[i] = specs[i].rva;
@@ -446,38 +457,39 @@ static void rollback_lsp(void) {
 
 static bool attach_lsp(void *handle) {
     if (atomic_load_explicit(&ready, memory_order_acquire) || !hook_fn) return atomic_load_explicit(&ready, memory_order_acquire) != 0;
+    if (!g_ver) return false;
     void *symbol = dlsym(handle, "il2cpp_domain_get");
     Dl_info info;
     if (!symbol || !dladdr(symbol, &info) || !info.dli_fbase) return false;
     uintptr_t base = (uintptr_t) info.dli_fbase;
     if (!prologues_match(base)) return false;
-    if (!place_lsp(base, hooks161[HOOK_GOOD].rva, "good", (void *) good_hook, (void **) &good_original)) return false;
-    if (!place_lsp(base, hooks161[HOOK_MISS].rva, "miss", (void *) miss_hook, (void **) &miss_original)) { rollback_lsp(); return false; }
-    if (!place_lsp(base, hooks161[HOOK_RESULT].rva, "result", (void *) result_hook, (void **) &result_original)) { rollback_lsp(); return false; }
-    if (!place_lsp(base, bad_rva, "bad", (void *) bad_hook, (void **) &bad_original)) { rollback_lsp(); return false; }
-    if (!place_lsp(base, hooks161[0].rva, "click", (void *) click_judge_hook, (void **) &click_judge_original)) { rollback_lsp(); return false; }
-    if (!place_lsp(base, hooks161[1].rva, "drag", (void *) drag_judge_hook, (void **) &drag_judge_original)) { rollback_lsp(); return false; }
-    if (!place_lsp(base, hooks161[2].rva, "flick", (void *) flick_judge_hook, (void **) &flick_judge_original)) { rollback_lsp(); return false; }
-    if (!place_lsp(base, hooks161[3].rva, "hold", (void *) hold_judge_hook, (void **) &hold_judge_original)) { rollback_lsp(); return false; }
-    if (!place_lsp(base, hooks161[HOOK_PERFECT].rva, "perfect", (void *) perfect_hook, (void **) &perfect_original)) { rollback_lsp(); return false; }
-    if (!place_lsp(base, SKIN_RVA_SE_PLAYHIT, "se_playhit", (void *) se_playhit_hook, (void **) &se_playhit_original)) { rollback_lsp(); return false; }
-    if (!place_lsp(base, SKIN_RVA_SE_PLAYUNITYFX, "se_playunityfx", (void *) se_playunityfx_hook, (void **) &se_playunityfx_original)) { rollback_lsp(); return false; }
-    if (!place_lsp(base, SKIN_RVA_DT_UPDATE, "dt_update", (void *) dt_update_hook, (void **) &dt_update_original)) { rollback_lsp(); return false; }
-    if (!place_lsp(base, SKIN_RVA_JLC_START, "jlc_start", (void *) jlc_start_hook, (void **) &jlc_start_original)) { rollback_lsp(); return false; }
-    if (!place_lsp(base, SKIN_RVA_SR_SET_SPRITE, "sr_set_sprite", (void *) sr_set_sprite_hook, (void **) &sr_set_sprite_original)) { rollback_lsp(); return false; }
-    if (!place_lsp(base, SKIN_RVA_SR_SET_COLOR, "sr_set_color", (void *) sr_set_color_hook, (void **) &sr_set_color_original)) { rollback_lsp(); return false; }
-    if (!place_lsp(base, SKIN_RVA_SR_SET_COLOR_INJ, "sr_set_color_inj", (void *) sr_set_color_inj_hook, (void **) &sr_set_color_inj_original)) { rollback_lsp(); return false; }
-    if (!place_lsp(base, CH_RVA_GAMEINFO_AWAKE, "gi_awake", (void *) ch_gi_awake_hook, (void **) &ch_gi_awake_original)) { rollback_lsp(); return false; }
-    if (!place_lsp(base, CH_RVA_CHSEL_START, "chsel_start", (void *) ch_chsel_start_hook, (void **) &ch_chsel_start_original)) { rollback_lsp(); return false; }
-    if (!place_lsp(base, CH_RVA_SONGSITEM_GETLSI, "get_lsi", (void *) ch_getlsi_hook, (void **) &ch_getlsi_original)) { rollback_lsp(); return false; }
-    if (!place_lsp(base, CH_RVA_IMG_SET_CODE, "img_setcode", (void *) ch_img_setcode_hook, (void **) &ch_img_setcode_original)) { rollback_lsp(); return false; }
-    if (!place_lsp(base, CH_RVA_IMGLOW_SET_CODE, "imglow_setcode", (void *) ch_imglow_setcode_hook, (void **) &ch_imglow_setcode_original)) { rollback_lsp(); return false; }
-    if (!place_lsp(base, CH_RVA_IMGLOW_SET_LOWRES, "imglow_setlowres", (void *) ch_imglow_setlowres_hook, (void **) &ch_imglow_setlowres_original)) { rollback_lsp(); return false; }
-    if (!place_lsp(base, CH_RVA_IMGLOW_SET_TRANS, "imglow_settrans", (void *) ch_imglow_settrans_hook, (void **) &ch_imglow_settrans_original)) { rollback_lsp(); return false; }
-    if (!place_lsp(base, CH_RVA_IMG_LOAD_MOVENEXT, "img_load_movenext", (void *) ch_img_load_movenext_hook, (void **) &ch_img_load_movenext_original)) { rollback_lsp(); return false; }
-    if (!place_lsp(base, CH_RVA_AUDIO_SET_CLIP, "audio_setclip", (void *) ch_audio_setclip_hook, (void **) &ch_audio_setclip_original)) { rollback_lsp(); return false; }
-    if (!place_lsp(base, CH_RVA_AUDIO_UPDATE, "audio_update", (void *) ch_audio_update_hook, (void **) &ch_audio_update_original)) { rollback_lsp(); return false; }
-    if (!place_lsp(base, CH_RVA_TEXTASSET_GET_TEXT, "ta_gettext", (void *) ch_textasset_gettext_hook, (void **) &ch_textasset_gettext_original)) { rollback_lsp(); return false; }
+    if (!place_lsp(base, g_ver->hooks[g_ver->idx_good].rva, "good", (void *) good_hook, (void **) &good_original)) return false;
+    if (!place_lsp(base, g_ver->hooks[g_ver->idx_miss].rva, "miss", (void *) miss_hook, (void **) &miss_original)) { rollback_lsp(); return false; }
+    if (!place_lsp(base, g_ver->hooks[g_ver->idx_result].rva, "result", (void *) result_hook, (void **) &result_original)) { rollback_lsp(); return false; }
+    if (!place_lsp(base, g_ver->bad_rva, "bad", (void *) bad_hook, (void **) &bad_original)) { rollback_lsp(); return false; }
+    if (!place_lsp(base, g_ver->hooks[0].rva, "click", (void *) click_judge_hook, (void **) &click_judge_original)) { rollback_lsp(); return false; }
+    if (!place_lsp(base, g_ver->hooks[1].rva, "drag", (void *) drag_judge_hook, (void **) &drag_judge_original)) { rollback_lsp(); return false; }
+    if (!place_lsp(base, g_ver->hooks[2].rva, "flick", (void *) flick_judge_hook, (void **) &flick_judge_original)) { rollback_lsp(); return false; }
+    if (!place_lsp(base, g_ver->hooks[3].rva, "hold", (void *) hold_judge_hook, (void **) &hold_judge_original)) { rollback_lsp(); return false; }
+    if (!place_lsp(base, g_ver->hooks[g_ver->idx_perfect].rva, "perfect", (void *) perfect_hook, (void **) &perfect_original)) { rollback_lsp(); return false; }
+    if (g_ver->ext_engines && !place_lsp(base, SKIN_RVA_SE_PLAYHIT, "se_playhit", (void *) se_playhit_hook, (void **) &se_playhit_original)) { rollback_lsp(); return false; }
+    if (g_ver->ext_engines && !place_lsp(base, SKIN_RVA_SE_PLAYUNITYFX, "se_playunityfx", (void *) se_playunityfx_hook, (void **) &se_playunityfx_original)) { rollback_lsp(); return false; }
+    if (g_ver->ext_engines && !place_lsp(base, SKIN_RVA_DT_UPDATE, "dt_update", (void *) dt_update_hook, (void **) &dt_update_original)) { rollback_lsp(); return false; }
+    if (g_ver->ext_engines && !place_lsp(base, SKIN_RVA_JLC_START, "jlc_start", (void *) jlc_start_hook, (void **) &jlc_start_original)) { rollback_lsp(); return false; }
+    if (g_ver->ext_engines && !place_lsp(base, SKIN_RVA_SR_SET_SPRITE, "sr_set_sprite", (void *) sr_set_sprite_hook, (void **) &sr_set_sprite_original)) { rollback_lsp(); return false; }
+    if (g_ver->ext_engines && !place_lsp(base, SKIN_RVA_SR_SET_COLOR, "sr_set_color", (void *) sr_set_color_hook, (void **) &sr_set_color_original)) { rollback_lsp(); return false; }
+    if (g_ver->ext_engines && !place_lsp(base, SKIN_RVA_SR_SET_COLOR_INJ, "sr_set_color_inj", (void *) sr_set_color_inj_hook, (void **) &sr_set_color_inj_original)) { rollback_lsp(); return false; }
+    if (g_ver->ext_engines && !place_lsp(base, CH_RVA_GAMEINFO_AWAKE, "gi_awake", (void *) ch_gi_awake_hook, (void **) &ch_gi_awake_original)) { rollback_lsp(); return false; }
+    if (g_ver->ext_engines && !place_lsp(base, CH_RVA_CHSEL_START, "chsel_start", (void *) ch_chsel_start_hook, (void **) &ch_chsel_start_original)) { rollback_lsp(); return false; }
+    if (g_ver->ext_engines && !place_lsp(base, CH_RVA_SONGSITEM_GETLSI, "get_lsi", (void *) ch_getlsi_hook, (void **) &ch_getlsi_original)) { rollback_lsp(); return false; }
+    if (g_ver->ext_engines && !place_lsp(base, CH_RVA_IMG_SET_CODE, "img_setcode", (void *) ch_img_setcode_hook, (void **) &ch_img_setcode_original)) { rollback_lsp(); return false; }
+    if (g_ver->ext_engines && !place_lsp(base, CH_RVA_IMGLOW_SET_CODE, "imglow_setcode", (void *) ch_imglow_setcode_hook, (void **) &ch_imglow_setcode_original)) { rollback_lsp(); return false; }
+    if (g_ver->ext_engines && !place_lsp(base, CH_RVA_IMGLOW_SET_LOWRES, "imglow_setlowres", (void *) ch_imglow_setlowres_hook, (void **) &ch_imglow_setlowres_original)) { rollback_lsp(); return false; }
+    if (g_ver->ext_engines && !place_lsp(base, CH_RVA_IMGLOW_SET_TRANS, "imglow_settrans", (void *) ch_imglow_settrans_hook, (void **) &ch_imglow_settrans_original)) { rollback_lsp(); return false; }
+    if (g_ver->ext_engines && !place_lsp(base, CH_RVA_IMG_LOAD_MOVENEXT, "img_load_movenext", (void *) ch_img_load_movenext_hook, (void **) &ch_img_load_movenext_original)) { rollback_lsp(); return false; }
+    if (g_ver->ext_engines && !place_lsp(base, CH_RVA_AUDIO_SET_CLIP, "audio_setclip", (void *) ch_audio_setclip_hook, (void **) &ch_audio_setclip_original)) { rollback_lsp(); return false; }
+    if (g_ver->ext_engines && !place_lsp(base, CH_RVA_AUDIO_UPDATE, "audio_update", (void *) ch_audio_update_hook, (void **) &ch_audio_update_original)) { rollback_lsp(); return false; }
+    if (g_ver->ext_engines && !place_lsp(base, CH_RVA_TEXTASSET_GET_TEXT, "ta_gettext", (void *) ch_textasset_gettext_hook, (void **) &ch_textasset_gettext_original)) { rollback_lsp(); return false; }
     il2cpp_base = base;
     atomic_store_explicit(&ready, 1, memory_order_release);
     LOG("4.1.0 lsp hooks installed base=%lx", (unsigned long) base);
@@ -549,6 +561,33 @@ JNIEXPORT jboolean JNICALL Java_com_phigros_next_Native_configureForcedNative(JN
     atomic_store_explicit(&force_early_on, early_on == JNI_TRUE, memory_order_relaxed);
     atomic_store_explicit(&force_on, on == JNI_TRUE, memory_order_release);
     return JNI_TRUE;
+}
+
+/* Select the offset table for the installed game build. Called before any hook
+ * install attempt; a build without a spec keeps the module inert (prologue
+ * verification would fail anyway, this just makes the refusal explicit). */
+JNIEXPORT jboolean JNICALL Java_com_phigros_next_Native_setVersionNative(JNIEnv *env, jclass type, jint code) {
+    (void) env; (void) type;
+    const VersionSpec *spec = version_spec_for((int) code);
+    pthread_mutex_lock(&lock);
+    g_ver = spec;
+    pthread_mutex_unlock(&lock);
+    if (spec) {
+        LOG("version spec %d -> %s", (int) code, spec->label);
+    } else {
+        LOGE("no version spec for build %d; hooks stay disabled", (int) code);
+    }
+    return spec ? JNI_TRUE : JNI_FALSE;
+}
+
+/* Game builds this library can hook, so the Java gate can name them. */
+JNIEXPORT jintArray JNICALL Java_com_phigros_next_Native_supportedVersionsNative(JNIEnv *env, jclass type) {
+    (void) type;
+    jint codes[VERSION_SPEC_COUNT];
+    for (int i = 0; i < VERSION_SPEC_COUNT; i++) codes[i] = (jint) version_specs[i].version_code;
+    jintArray out = (*env)->NewIntArray(env, VERSION_SPEC_COUNT);
+    if (out) (*env)->SetIntArrayRegion(env, out, 0, VERSION_SPEC_COUNT, codes);
+    return out;
 }
 
 JNIEXPORT jintArray JNICALL Java_com_phigros_next_Native_statusNative(JNIEnv *env, jclass type) {
@@ -739,6 +778,7 @@ JNIEXPORT void JNICALL Java_com_phigros_next_Native_clearChaptersNative(JNIEnv *
     pthread_mutex_lock(&ch_lock);
     ch_clear_data_locked();
     atomic_store_explicit(&ch_data_rev, 0, memory_order_release);
+    atomic_store_explicit(&ch_repatch_pending, 0, memory_order_release);
     pthread_mutex_unlock(&ch_lock);
 }
 
@@ -851,6 +891,134 @@ JNIEXPORT void JNICALL Java_com_phigros_next_Native_addChapterConfigNative(
     if (jTitle) (*env)->ReleaseStringUTFChars(env, jTitle, tit);
     if (jSub) (*env)->ReleaseStringUTFChars(env, jSub, sub);
     if (jCoverKey) (*env)->ReleaseStringUTFChars(env, jCoverKey, ck);
+}
+
+/*
+ * Publishes pre-decoded PCM for one custom song (decoded by the module at apply time and read
+ * from a .pnxp file by the game-side sync thread). The set_Clip hook then uploads it directly for
+ * both preview and play, so MediaCodec never runs on the Unity main thread. Ownership of the
+ * samples transfers to native.
+ */
+JNIEXPORT void JNICALL Java_com_phigros_next_Native_publishPredecodedAudioNative(
+        JNIEnv *env, jclass type, jstring jKey, jint sampleRate, jint channels, jshortArray samples) {
+    (void) type;
+    if (!jKey || !samples || sampleRate <= 0 || channels <= 0) return;
+    jsize n = (*env)->GetArrayLength(env, samples);
+    if (n <= 0) return;
+    int16_t *copy = (int16_t *) malloc((size_t) n * sizeof(int16_t));
+    if (!copy) return;
+    (*env)->GetShortArrayRegion(env, samples, 0, n, (jshort *) copy);
+    const char *key = (*env)->GetStringUTFChars(env, jKey, NULL);
+    if (!key) { free(copy); return; }
+
+    pthread_mutex_lock(&ch_lock);
+    int slot = -1;
+    for (int i = 0; i < ch_predecoded_count; i++) {
+        if (strcmp(ch_predecoded[i].key, key) == 0) { slot = i; break; }
+    }
+    if (slot < 0 && ch_predecoded_count < MAX_PREDECODED_AUDIO) slot = ch_predecoded_count++;
+    if (slot >= 0) {
+        free(ch_predecoded[slot].pcm);
+        snprintf(ch_predecoded[slot].key, sizeof(ch_predecoded[slot].key), "%s", key);
+        ch_predecoded[slot].pcm = copy;
+        ch_predecoded[slot].len = (size_t) n;
+        ch_predecoded[slot].rate = sampleRate;
+        ch_predecoded[slot].ch = channels;
+        copy = NULL;
+    }
+    pthread_mutex_unlock(&ch_lock);
+
+    (*env)->ReleaseStringUTFChars(env, jKey, key);
+    free(copy);
+}
+
+/*
+ * Same as publishPredecodedAudioNative, but reads the .pnxp file inside native.
+ *
+ * The Java-side variant had to materialise the whole file as byte[] and then as short[],
+ * so a 22 MB .pnxp existed twice on the Java heap at the same time. That is what pushed
+ * the game past the 256 MB heap ceiling. Here only the final PCM buffer is allocated, and
+ * it lives in native memory.
+ */
+JNIEXPORT jboolean JNICALL Java_com_phigros_next_Native_publishPredecodedAudioFileNative(
+        JNIEnv *env, jclass type, jstring jKey, jstring jPath) {
+    (void) type;
+    if (!jKey || !jPath) return JNI_FALSE;
+
+    const char *key = (*env)->GetStringUTFChars(env, jKey, NULL);
+    if (!key) return JNI_FALSE;
+    const char *path = (*env)->GetStringUTFChars(env, jPath, NULL);
+    if (!path) {
+        (*env)->ReleaseStringUTFChars(env, jKey, key);
+        return JNI_FALSE;
+    }
+
+    FILE *f = fopen(path, "rb");
+    if (!f) {
+        (*env)->ReleaseStringUTFChars(env, jPath, path);
+        (*env)->ReleaseStringUTFChars(env, jKey, key);
+        return JNI_FALSE;
+    }
+    unsigned char head[16];
+    if (fread(head, 1, sizeof(head), f) != sizeof(head)
+        || head[0] != 'P' || head[1] != 'N' || head[2] != 'X' || head[3] != 'P') {
+        fclose(f);
+        (*env)->ReleaseStringUTFChars(env, jPath, path);
+        (*env)->ReleaseStringUTFChars(env, jKey, key);
+        return JNI_FALSE;
+    }
+    int32_t rate = (int32_t) ((uint32_t) head[4] | ((uint32_t) head[5] << 8)
+                             | ((uint32_t) head[6] << 16) | ((uint32_t) head[7] << 24));
+    int32_t chn  = (int32_t) ((uint32_t) head[8] | ((uint32_t) head[9] << 8)
+                             | ((uint32_t) head[10] << 16) | ((uint32_t) head[11] << 24));
+    int32_t total = (int32_t) ((uint32_t) head[12] | ((uint32_t) head[13] << 8)
+                              | ((uint32_t) head[14] << 16) | ((uint32_t) head[15] << 24));
+    if (rate <= 0 || chn <= 0 || total <= 0) {
+        fclose(f);
+        (*env)->ReleaseStringUTFChars(env, jPath, path);
+        (*env)->ReleaseStringUTFChars(env, jKey, key);
+        return JNI_FALSE;
+    }
+
+    size_t sampleBytes = (size_t) total * sizeof(int16_t);
+    int16_t *pcm = (int16_t *) malloc(sampleBytes);
+    if (!pcm) {
+        fclose(f);
+        (*env)->ReleaseStringUTFChars(env, jPath, path);
+        (*env)->ReleaseStringUTFChars(env, jKey, key);
+        return JNI_FALSE;
+    }
+    size_t got = fread(pcm, 1, sampleBytes, f);
+    fclose(f);
+    if (got != sampleBytes) {
+        free(pcm);
+        (*env)->ReleaseStringUTFChars(env, jPath, path);
+        (*env)->ReleaseStringUTFChars(env, jKey, key);
+        return JNI_FALSE;
+    }
+
+    pthread_mutex_lock(&ch_lock);
+    int slot = -1;
+    for (int i = 0; i < ch_predecoded_count; i++) {
+        if (strcmp(ch_predecoded[i].key, key) == 0) { slot = i; break; }
+    }
+    if (slot < 0 && ch_predecoded_count < MAX_PREDECODED_AUDIO) slot = ch_predecoded_count++;
+    if (slot >= 0) {
+        free(ch_predecoded[slot].pcm);
+        ch_predecoded[slot].pcm = NULL; /* never leave a stale pointer behind */
+        snprintf(ch_predecoded[slot].key, sizeof(ch_predecoded[slot].key), "%s", key);
+        ch_predecoded[slot].pcm = pcm;
+        ch_predecoded[slot].len = (size_t) total;
+        ch_predecoded[slot].rate = rate;
+        ch_predecoded[slot].ch = chn;
+    } else {
+        free(pcm);
+    }
+    pthread_mutex_unlock(&ch_lock);
+
+    (*env)->ReleaseStringUTFChars(env, jPath, path);
+    (*env)->ReleaseStringUTFChars(env, jKey, key);
+    return JNI_TRUE;
 }
 
 JNIEXPORT void JNICALL Java_com_phigros_next_Native_uploadChapterCoverNative(
@@ -1003,6 +1171,12 @@ JNIEXPORT void JNICALL Java_com_phigros_next_Native_commitChaptersNative(JNIEnv 
         }
         if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
     }
+    /*
+     * Publish the new revision and request a main-thread re-injection. GameInformation.Awake may
+     * have already fired before this commit (slow cross-process bundle pull), in which case the
+     * custom content would never be injected without the pending flag.
+     */
+    atomic_store_explicit(&ch_repatch_pending, 1, memory_order_release);
     atomic_store_explicit(&ch_data_rev, rev > 0 ? rev : 1, memory_order_release);
 }
 

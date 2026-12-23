@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-Fast streaming APK assembler for Phigros 4.1.0 arm64 Offline Modded Edition.
-Preserves stock compression types for the 2.3 GB Unity asset bundle and performs
+Fast streaming APK assembler for Phigros 4.2.0 arm64 Offline Modded Edition.
+Preserves stock compression types for the ~2.5 GB Unity asset bundle and performs
 16 KB page alignment (zipalign -P 16) + APK Signature Scheme v2/v3 signing.
 """
 import argparse

@@ -12,29 +12,29 @@
 #include <string.h>
 
 /* Verified Phigros 4.1.0 (161) RVAs for in-game custom Phira note skin replacement. */
-#define SKIN_RVA_SE_PLAYHIT       0x1cc8398UL
-#define SKIN_RVA_SE_PLAYUNITYFX   0x1cc8770UL
-#define SKIN_RVA_DT_UPDATE        0x1d7323cUL
-#define SKIN_RVA_JLC_START        0x1d780b4UL
-#define SKIN_RVA_SR_SET_SPRITE    0x3c6ee64UL
-#define SKIN_RVA_SR_GET_SPRITE    0x3c6ee28UL
-#define SKIN_RVA_SR_SET_COLOR     0x3c6f1e8UL
-#define SKIN_RVA_SR_SET_COLOR_INJ 0x3c6f23cUL
-#define SKIN_RVA_OBJ_GET_NAME     0x3c648bcUL
-#define SKIN_RVA_OBJ_DDOL         0x3c656c4UL
-#define SKIN_RVA_OBJ_SET_HFLAGS   0x3c6573cUL
-#define SKIN_RVA_COMP_GET_GO      0x3c5d8b4UL
-#define SKIN_RVA_GO_GETCOMP_TYPE  0x3c5d968UL
-#define SKIN_RVA_BEH_SET_ENABLED  0x3c5cdf8UL
-#define SKIN_RVA_TEX_LOADRAW2     0x3c4889cUL
-#define SKIN_RVA_TEX_APPLY2       0x3c48b10UL
-#define SKIN_RVA_SPRITE_CREATE    0x3c6fc8cUL
-#define SKIN_RVA_GO_GETCOMPS_CH2  0x3c5ffd8UL
-#define SKIN_RVA_NA_LOAD_CLIP     0x1dc76e8UL
-#define SKIN_RVA_NA_UNLOAD        0x1dc90a8UL
-#define SKIN_RVA_AUDIOCLIP_CREATE 0x3c17830UL
-#define SKIN_RVA_AUDIOCLIP_SETDAT 0x3c175fcUL
-#define SKIN_RVA_AUDIOSRC_SETCLIP 0x3c186fcUL
+#define SKIN_RVA_SE_PLAYHIT (g_ver->eng->SKIN_RVA_SE_PLAYHIT)
+#define SKIN_RVA_SE_PLAYUNITYFX (g_ver->eng->SKIN_RVA_SE_PLAYUNITYFX)
+#define SKIN_RVA_DT_UPDATE (g_ver->eng->SKIN_RVA_DT_UPDATE)
+#define SKIN_RVA_JLC_START (g_ver->eng->SKIN_RVA_JLC_START)
+#define SKIN_RVA_SR_SET_SPRITE (g_ver->eng->SKIN_RVA_SR_SET_SPRITE)
+#define SKIN_RVA_SR_GET_SPRITE (g_ver->eng->SKIN_RVA_SR_GET_SPRITE)
+#define SKIN_RVA_SR_SET_COLOR (g_ver->eng->SKIN_RVA_SR_SET_COLOR)
+#define SKIN_RVA_SR_SET_COLOR_INJ (g_ver->eng->SKIN_RVA_SR_SET_COLOR_INJ)
+#define SKIN_RVA_OBJ_GET_NAME (g_ver->eng->SKIN_RVA_OBJ_GET_NAME)
+#define SKIN_RVA_OBJ_DDOL (g_ver->eng->SKIN_RVA_OBJ_DDOL)
+#define SKIN_RVA_OBJ_SET_HFLAGS (g_ver->eng->SKIN_RVA_OBJ_SET_HFLAGS)
+#define SKIN_RVA_COMP_GET_GO (g_ver->eng->SKIN_RVA_COMP_GET_GO)
+#define SKIN_RVA_GO_GETCOMP_TYPE (g_ver->eng->SKIN_RVA_GO_GETCOMP_TYPE)
+#define SKIN_RVA_BEH_SET_ENABLED (g_ver->eng->SKIN_RVA_BEH_SET_ENABLED)
+#define SKIN_RVA_TEX_LOADRAW2 (g_ver->eng->SKIN_RVA_TEX_LOADRAW2)
+#define SKIN_RVA_TEX_APPLY2 (g_ver->eng->SKIN_RVA_TEX_APPLY2)
+#define SKIN_RVA_SPRITE_CREATE (g_ver->eng->SKIN_RVA_SPRITE_CREATE)
+#define SKIN_RVA_GO_GETCOMPS_CH2 (g_ver->eng->SKIN_RVA_GO_GETCOMPS_CH2)
+#define SKIN_RVA_NA_LOAD_CLIP (g_ver->eng->SKIN_RVA_NA_LOAD_CLIP)
+#define SKIN_RVA_NA_UNLOAD (g_ver->eng->SKIN_RVA_NA_UNLOAD)
+#define SKIN_RVA_AUDIOCLIP_CREATE (g_ver->eng->SKIN_RVA_AUDIOCLIP_CREATE)
+#define SKIN_RVA_AUDIOCLIP_SETDAT (g_ver->eng->SKIN_RVA_AUDIOCLIP_SETDAT)
+#define SKIN_RVA_AUDIOSRC_SETCLIP (g_ver->eng->SKIN_RVA_AUDIOSRC_SETCLIP)
 
 /* JudgeLineControl field offsets in Phigros 4.1.0 (161). */
 #define JLC_OFF_CLICK_GO   0x20
@@ -47,20 +47,13 @@
 #define JLC_OFF_DRAG_HL    0x58
 #define JLC_OFF_FLICK_HL   0x60
 
-static const unsigned char se_playhit_prefix[16] = {
-    0xff,0x03,0x01,0xd1,0xfe,0x5f,0x01,0xa9,0xf6,0x57,0x02,0xa9,0xf4,0x4f,0x03,0xa9};
-static const unsigned char se_playunityfx_prefix[16] = {
-    0xfe,0x57,0xbe,0xa9,0xf4,0x4f,0x01,0xa9,0x74,0x3d,0x01,0xb0,0x88,0x32,0x5a,0x39};
-static const unsigned char dt_update_prefix[16] = {
-    0xe8,0x0f,0x1e,0xfc,0xfe,0x07,0x00,0xf9,0xf4,0x4f,0x01,0xa9,0x14,0x38,0x01,0xd0};
-static const unsigned char jlc_start_prefix[16] = {
-    0xe8,0x0f,0x1e,0xfc,0xfe,0x07,0x00,0xf9,0xf4,0x4f,0x01,0xa9,0xf4,0x37,0x01,0xb0};
-static const unsigned char sr_set_sprite_prefix[16] = {
-    0xfe,0x57,0xbe,0xa9,0xf4,0x4f,0x01,0xa9,0xb5,0x40,0x00,0xb0,0xa2,0x7e,0x43,0xf9};
-static const unsigned char sr_set_color_prefix[16] = {
-    0xff,0xc3,0x00,0xd1,0xfe,0x0b,0x00,0xf9,0xf4,0x4f,0x02,0xa9,0xb4,0x40,0x00,0x90};
-static const unsigned char sr_set_color_inj_prefix[16] = {
-    0xfe,0x57,0xbe,0xa9,0xf4,0x4f,0x01,0xa9,0xb5,0x40,0x00,0x90,0xa2,0xce,0x43,0xf9};
+#define se_playhit_prefix (g_ver->eng->se_playhit_prefix)
+#define se_playunityfx_prefix (g_ver->eng->se_playunityfx_prefix)
+#define dt_update_prefix (g_ver->eng->dt_update_prefix)
+#define jlc_start_prefix (g_ver->eng->jlc_start_prefix)
+#define sr_set_sprite_prefix (g_ver->eng->sr_set_sprite_prefix)
+#define sr_set_color_prefix (g_ver->eng->sr_set_color_prefix)
+#define sr_set_color_inj_prefix (g_ver->eng->sr_set_color_inj_prefix)
 
 #define SKIN_SLOT_CLICK     0
 #define SKIN_SLOT_CLICK_MH  1

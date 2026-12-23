@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Prepares stock Phigros 4.1.0 decoded resources for merging into the standalone
+Prepares stock Phigros 4.2.0 decoded resources for merging into the standalone
 offline Gradle build (com.PigeonGames.Phigros.offline).
 """
 import argparse
@@ -37,7 +37,7 @@ def main():
     if not os.path.isdir(args.src_res):
         raise FileNotFoundError(
             f"Decoded stock res directory not found: {args.src_res}. "
-            "Decode official Phigros 4.1.0 APK resources first or pass --src-res / PHIGROS_DEC_RES."
+            "Decode official Phigros 4.2.0 APK resources first or pass --src-res / PHIGROS_DEC_RES."
         )
 
     if os.path.exists(OUT_RES):

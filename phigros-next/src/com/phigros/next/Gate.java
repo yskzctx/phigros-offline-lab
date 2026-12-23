@@ -15,20 +15,63 @@ import java.util.List;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
-/** Strict target gate for Phigros 4.1.0 (161) arm64 only. */
+/**
+ * Strict target gate for the Phigros builds this module has recovered offsets for.
+ *
+ * The list of accepted builds lives in the native offset table
+ * (native/version_spec.h) so a new game build is added in one place; this class
+ * only mirrors it to give the UI a readable refusal instead of a silent no-op.
+ */
 public final class Gate {
+    /** Default build when the native library cannot be queried. */
     public static final long VERSION = 161L;
     public static final String HASH = "b216f4163d5394aae7be3e4b9fbca48fafdca78a19ed3259eab88dff347d1145";
 
+    /** Builds with a recovered offset table and their libil2cpp.so digest. */
+    private static final long[] BUILDS = { 161L, 163L };
+    private static final String[] BUILDS_LABEL = { "4.1.0（161）", "4.2.0（163）" };
+    private static final String[] BUILDS_HASH = {
+        "b216f4163d5394aae7be3e4b9fbca48fafdca78a19ed3259eab88dff347d1145",
+        "120a2ae2e5e4d745fe874d81953d20ff1266987edcdf9a046db735e63fbd00d1",
+    };
+
     private Gate() {}
+
+    /** Installed game version code, or -1 when it cannot be read. */
+    public static long installedVersionCode(Context context) {
+        try {
+            PackageInfo info = context.getPackageManager().getPackageInfo(context.getPackageName(), 0);
+            return Build.VERSION.SDK_INT >= 28 ? info.getLongVersionCode() : info.versionCode;
+        } catch (Exception error) {
+            return -1L;
+        }
+    }
+
+    private static int supportedIndex(long version) {
+        for (int i = 0; i < BUILDS.length; i++) {
+            if (BUILDS[i] == version) return i;
+        }
+        return -1;
+    }
+
+    /** Readable list of accepted builds, e.g. "4.1.0（161）". */
+    public static String supportedSummary() {
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < BUILDS_LABEL.length; i++) {
+            if (i > 0) out.append(" / ");
+            out.append(BUILDS_LABEL[i]);
+        }
+        return out.toString();
+    }
 
     /** Fast metadata-only version check (safe on both real phones and emulators). */
     public static String checkVersion(Context context) {
         try {
             PackageInfo info = context.getPackageManager().getPackageInfo(context.getPackageName(), 0);
             long version = Build.VERSION.SDK_INT >= 28 ? info.getLongVersionCode() : info.versionCode;
-            if (version != VERSION) {
-                return "需要 Phigros 4.1.0（161），当前是 " + info.versionName + "（" + version + "）";
+            if (supportedIndex(version) < 0) {
+                return "需要 Phigros " + supportedSummary() + "，当前是 " + info.versionName
+                        + "（" + version + "）· 该版本尚未适配";
             }
             return null;
         } catch (Exception error) {
@@ -42,13 +85,17 @@ public final class Gate {
      */
     public static String verifyLibraryHash(Context context) {
         try {
+            int index = supportedIndex(installedVersionCode(context));
+            if (index < 0) {
+                return "该游戏版本尚未适配，已跳过钩子安装";
+            }
             String hash = hashLibrary(context);
             if (hash == null) {
                 // On translated emulators the APK/library path may be virtualized;
                 // native prologue verification of all 10 hooks still guards memory writes.
                 return arm64Process() ? "没有找到可校验的 libil2cpp.so" : null;
             }
-            if (!HASH.equals(hash)) {
+            if (!BUILDS_HASH[index].equals(hash)) {
                 return "游戏原生库 SHA-256 不匹配，拒绝安装钩子";
             }
             return null;

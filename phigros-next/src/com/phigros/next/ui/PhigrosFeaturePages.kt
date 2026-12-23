@@ -57,9 +57,11 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -81,6 +83,7 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.basic.rememberTopAppBarState
+import top.yukonga.miuix.kmp.extra.DialogDefaults
 import top.yukonga.miuix.kmp.extra.SuperArrow
 import top.yukonga.miuix.kmp.extra.SuperRadioButton
 import top.yukonga.miuix.kmp.extra.WindowDialog
@@ -609,6 +612,7 @@ fun PhigrosChaptersScreen(
     var chapters by remember { mutableStateOf(if (ModuleCacheHub.getMemoryCatalogOrNull() != null) ChapterLibraryStore.loadMerged(context) else emptyList()) }
     var hasPendingApply by remember { mutableStateOf(ChapterLibraryStore.hasUnappliedChanges(context)) }
     var applyingBundle by remember { mutableStateOf(false) }
+    var applyResult by remember { mutableStateOf<String?>(null) }
     var filterMode by remember { mutableIntStateOf(0) } // 0=全部, 1=自制章节, 2=游戏内置章节
     var searchQuery by remember { mutableStateOf("") }
 
@@ -686,7 +690,7 @@ fun PhigrosChaptersScreen(
                         }
                         TextButton(
                             text = when {
-                                applyingBundle -> "正在打包并同步到游戏…"
+                                applyingBundle -> "正在保存并应用到游戏…"
                                 hasPendingApply -> "保存并应用到游戏*（有未保存修改）"
                                 else -> "保存并应用到游戏"
                             },
@@ -696,26 +700,33 @@ fun PhigrosChaptersScreen(
                                 if (applyingBundle) return@TextButton
                                 applyingBundle = true
                                 scope.launch(Dispatchers.IO) {
-                                    try {
+                                    val msg = try {
                                         val (cCh, cChart, eBuiltIn) = PhiraChartBundleBuilder.buildAndCommitAppliedBundle(context)
-                                        withContext(Dispatchers.Main) {
-                                            applyingBundle = false
-                                            hasPendingApply = false
-                                            Toast.makeText(
-                                                context,
-                                                "已保存并应用：$cCh 个自制章节、$cChart 首自制谱、$eBuiltIn 处内置修改，重启游戏即可见",
-                                                Toast.LENGTH_LONG
-                                            ).show()
-                                        }
+                                        hasPendingApply = false
+                                        "已保存并应用：$cCh 个自制章节、$cChart 首自制谱、$eBuiltIn 处内置修改。重启游戏即可见。"
                                     } catch (t: Throwable) {
-                                        withContext(Dispatchers.Main) {
-                                            applyingBundle = false
-                                            Toast.makeText(context, "保存应用失败：${t.message}", Toast.LENGTH_LONG).show()
-                                        }
+                                        "保存应用失败：${t.message}"
+                                    }
+                                    withContext(Dispatchers.Main) {
+                                        applyingBundle = false
+                                        applyResult = msg
                                     }
                                 }
                             }
                         )
+                        WindowDialog(
+                            show = applyResult != null,
+                            title = if (applyResult?.startsWith("已保存") == true) "保存完成" else "保存失败",
+                            summary = applyResult ?: "",
+                            onDismissRequest = { applyResult = null }
+                        ) {
+                            TextButton(
+                                text = "知道了",
+                                colors = ButtonDefaults.textButtonColorsPrimary(),
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = { applyResult = null }
+                            )
+                        }
                         TextField(
                             value = searchQuery,
                             onValueChange = { searchQuery = it },
@@ -805,32 +816,49 @@ fun PhigrosChaptersScreen(
     }
 
     // Dialog: Create Custom Chapter
+    val screenH = LocalConfiguration.current.screenHeightDp
+    val dialogMaxH = (screenH.dp - 210.dp).coerceIn(140.dp, 440.dp)
+    val dialogInsideMargin = if (screenH < 560) DpSize(20.dp, 16.dp) else DialogDefaults.insideMargin
     WindowDialog(
         show = showCreateDialog,
         title = "新建自制章节",
-        summary = "设置章节名称、简介和可选封面；创建后可随时导入 Phira 自制谱或编排内置曲目。",
+        summary = "设置章节名称、简介和可选封面。",
+        insideMargin = dialogInsideMargin,
         onDismissRequest = { showCreateDialog = false }
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            TextField(
-                value = newChapterName,
-                onValueChange = { newChapterName = it },
-                label = "章节名称（如：我的自制精选）",
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            TextField(
-                value = newChapterSub,
-                onValueChange = { newChapterSub = it },
-                label = "章节简介（选填）",
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            TextButton(
-                text = if (newChapterCoverUri != null) "已选封面图（点击更换）" else "选择章节封面图（选填）",
-                modifier = Modifier.fillMaxWidth(),
-                onClick = { coverPicker.launch(arrayOf("image/*")) }
-            )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = dialogMaxH),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                TextField(
+                    value = newChapterName,
+                    onValueChange = { newChapterName = it },
+                    label = "章节名称（如：我的自制精选）",
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                TextField(
+                    value = newChapterSub,
+                    onValueChange = { newChapterSub = it },
+                    label = "章节简介（选填）",
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                TextButton(
+                    text = if (newChapterCoverUri != null) "已选封面图（点击更换）" else "选择章节封面图（选填）",
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { coverPicker.launch(arrayOf("image/*")) }
+                )
+            }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 TextButton(text = "取消", modifier = Modifier.weight(1f), onClick = { showCreateDialog = false })
                 TextButton(
@@ -858,32 +886,46 @@ fun PhigrosChaptersScreen(
     WindowDialog(
         show = importUri != null,
         title = "选择要放入的章节",
-        summary = if (importUri != null) "文件：${StoragePermissionHelper.queryDisplayName(context, importUri)}\n将自动解析 info.txt / info.yml 曲名、曲师、谱师与曲绘封面。" else "",
+        summary = if (importUri != null) "文件：${StoragePermissionHelper.queryDisplayName(context, importUri)}" else "",
+        insideMargin = dialogInsideMargin,
         onDismissRequest = { pendingImportChartUri = null }
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            chapters.take(8).forEach { ch ->
-                SuperArrow(
-                    title = ch.name,
-                    summary = if (ch.builtIn) "游戏内置章节 · ${ch.charts.size} 首" else "自制章节 · ${ch.charts.size} 首",
-                    onClick = {
-                        val u = importUri ?: return@SuperArrow
-                        pendingImportChartUri = null
-                        scope.launch(Dispatchers.IO) {
-                            try {
-                                val (added, err) = ChapterLibraryStore.importPhiraChart(context, u, ch.id)
-                                withContext(Dispatchers.Main) {
-                                    reloadTick++
-                                    Toast.makeText(context, err ?: "已导入「${added?.title}」到「${ch.name}」", Toast.LENGTH_SHORT).show()
-                                }
-                            } catch (t: Throwable) {
-                                withContext(Dispatchers.Main) {
-                                    Toast.makeText(context, "导入失败：${t.message}", Toast.LENGTH_LONG).show()
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = dialogMaxH),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                chapters.take(8).forEach { ch ->
+                    SuperArrow(
+                        title = ch.name,
+                        summary = if (ch.builtIn) "游戏内置章节 · ${ch.charts.size} 首" else "自制章节 · ${ch.charts.size} 首",
+                        onClick = {
+                            val u = importUri ?: return@SuperArrow
+                            pendingImportChartUri = null
+                            scope.launch(Dispatchers.IO) {
+                                try {
+                                    val (added, err) = ChapterLibraryStore.importPhiraChart(context, u, ch.id)
+                                    withContext(Dispatchers.Main) {
+                                        reloadTick++
+                                        Toast.makeText(context, err ?: "已导入「${added?.title}」到「${ch.name}」", Toast.LENGTH_SHORT).show()
+                                    }
+                                } catch (t: Throwable) {
+                                    withContext(Dispatchers.Main) {
+                                        Toast.makeText(context, "导入失败：${t.message}", Toast.LENGTH_LONG).show()
+                                    }
                                 }
                             }
                         }
-                    }
-                )
+                    )
+                }
             }
             TextButton(text = "取消", modifier = Modifier.fillMaxWidth(), onClick = { pendingImportChartUri = null })
         }
@@ -949,6 +991,7 @@ fun PhigrosChapterDetailScreen(
     var builtInPool by remember { mutableStateOf<List<ExtractedSong>>(emptyList()) }
     var applyingDetail by remember { mutableStateOf(false) }
     var detailPendingApply by remember { mutableStateOf(ChapterLibraryStore.hasUnappliedChanges(context)) }
+    var detailApplyResult by remember { mutableStateOf<String?>(null) }
 
     var showEditChapterDialog by remember { mutableStateOf(false) }
     var editChName by remember { mutableStateOf("") }
@@ -1133,26 +1176,33 @@ fun PhigrosChapterDetailScreen(
                                 if (applyingDetail) return@TextButton
                                 applyingDetail = true
                                 scope.launch(Dispatchers.IO) {
-                                    try {
+                                    val msg = try {
                                         val (cCh, cChart, eBuiltIn) = PhiraChartBundleBuilder.buildAndCommitAppliedBundle(context)
-                                        withContext(Dispatchers.Main) {
-                                            applyingDetail = false
-                                            detailPendingApply = false
-                                            Toast.makeText(
-                                                context,
-                                                "已保存并应用：$cCh 个自制章节、$cChart 首自制谱、$eBuiltIn 处内置修改，重启游戏即可见",
-                                                Toast.LENGTH_LONG
-                                            ).show()
-                                        }
+                                        detailPendingApply = false
+                                        "已保存并应用：$cCh 个自制章节、$cChart 首自制谱、$eBuiltIn 处内置修改。重启游戏即可见。"
                                     } catch (t: Throwable) {
-                                        withContext(Dispatchers.Main) {
-                                            applyingDetail = false
-                                            Toast.makeText(context, "保存应用失败：${t.message}", Toast.LENGTH_LONG).show()
-                                        }
+                                        "保存应用失败：${t.message}"
+                                    }
+                                    withContext(Dispatchers.Main) {
+                                        applyingDetail = false
+                                        detailApplyResult = msg
                                     }
                                 }
                             }
                         )
+                        WindowDialog(
+                            show = detailApplyResult != null,
+                            title = if (detailApplyResult?.startsWith("已保存") == true) "保存完成" else "保存失败",
+                            summary = detailApplyResult ?: "",
+                            onDismissRequest = { detailApplyResult = null }
+                        ) {
+                            TextButton(
+                                text = "知道了",
+                                colors = ButtonDefaults.textButtonColorsPrimary(),
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = { detailApplyResult = null }
+                            )
+                        }
                     }
                 }
             },
@@ -1216,20 +1266,37 @@ fun PhigrosChapterDetailScreen(
     }
 
     // Dialog: Edit Chapter Metadata
+    val detailScreenH = LocalConfiguration.current.screenHeightDp
+    val detailDialogMaxH = (detailScreenH.dp - 210.dp).coerceIn(140.dp, 440.dp)
+    val detailInsideMargin = if (detailScreenH < 560) DpSize(20.dp, 16.dp) else DialogDefaults.insideMargin
     WindowDialog(
         show = showEditChapterDialog,
         title = "编辑章节信息",
-        summary = "修改本章节的显示名称、简介或自定义封面图。",
+        summary = "修改本章节的名称、简介或封面图。",
+        insideMargin = detailInsideMargin,
         onDismissRequest = { showEditChapterDialog = false }
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            TextField(value = editChName, onValueChange = { editChName = it }, label = "章节名称", singleLine = true, modifier = Modifier.fillMaxWidth())
-            TextField(value = editChSub, onValueChange = { editChSub = it }, label = "章节简介", singleLine = true, modifier = Modifier.fillMaxWidth())
-            TextButton(
-                text = if (editChCoverUri != null) "已选新封面（点击更换）" else "选择/更换章节封面图",
-                modifier = Modifier.fillMaxWidth(),
-                onClick = { editCoverPicker.launch(arrayOf("image/*")) }
-            )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = detailDialogMaxH),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                TextField(value = editChName, onValueChange = { editChName = it }, label = "章节名称", singleLine = true, modifier = Modifier.fillMaxWidth())
+                TextField(value = editChSub, onValueChange = { editChSub = it }, label = "章节简介", singleLine = true, modifier = Modifier.fillMaxWidth())
+                TextButton(
+                    text = if (editChCoverUri != null) "已选新封面（点击更换）" else "选择/更换章节封面图",
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { editCoverPicker.launch(arrayOf("image/*")) }
+                )
+            }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 TextButton(text = "取消", modifier = Modifier.weight(1f), onClick = { showEditChapterDialog = false })
                 TextButton(
@@ -1276,7 +1343,7 @@ fun PhigrosChapterDetailScreen(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(if (isWide) 176.dp else 320.dp)
+                    .height((detailScreenH.dp - 290.dp).coerceIn(100.dp, 300.dp))
                     .clip(RoundedCornerShape(12.dp))
                     .background(MiuixTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
                     .overScrollVertical(),
@@ -1337,7 +1404,7 @@ fun PhigrosChapterDetailScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 460.dp)
+                    .heightIn(max = detailDialogMaxH)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -1462,29 +1529,43 @@ fun PhigrosChapterDetailScreen(
     WindowDialog(
         show = activeSlot != null && chart != null,
         title = "编辑难度 · ${activeSlot?.label ?: ""}",
-        summary = "可调整难度标签、定数、谱师，或为此难度导入独立谱面文件。",
+        summary = "可调整难度标签、定数、谱师，或更换谱面文件。",
+        insideMargin = detailInsideMargin,
         onDismissRequest = { editingDiffSlot = null }
     ) {
         if (activeSlot != null && chart != null) {
             val totalDiffs = remember(chart) { ChapterLibraryStore.effectiveDifficulties(chart).size }
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("EZ", "HD", "IN", "AT").forEach { lbl ->
-                        TextButton(
-                            text = lbl,
-                            colors = if (editDiffLabel == lbl) ButtonDefaults.textButtonColorsPrimary() else ButtonDefaults.textButtonColors(),
-                            modifier = Modifier.weight(1f),
-                            onClick = { editDiffLabel = lbl }
-                        )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = detailDialogMaxH),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("EZ", "HD", "IN", "AT").forEach { lbl ->
+                            TextButton(
+                                text = lbl,
+                                colors = if (editDiffLabel == lbl) ButtonDefaults.textButtonColorsPrimary() else ButtonDefaults.textButtonColors(),
+                                modifier = Modifier.weight(1f),
+                                onClick = { editDiffLabel = lbl }
+                            )
+                        }
                     }
+                    TextField(value = editDiffValueText, onValueChange = { editDiffValueText = it }, label = "定数（如 15.6）", singleLine = true, modifier = Modifier.fillMaxWidth())
+                    TextField(value = editDiffCharter, onValueChange = { editDiffCharter = it }, label = "谱师", singleLine = true, modifier = Modifier.fillMaxWidth())
+                    TextButton(
+                        text = if (editDiffPendingUri != null) "已选新谱面（点击更换）" else "导入/更换此难度谱面 (.json/.pez/.zip)",
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = { editDiffFilePicker.launch(arrayOf("*/*")) }
+                    )
                 }
-                TextField(value = editDiffValueText, onValueChange = { editDiffValueText = it }, label = "定数（如 15.6）", singleLine = true, modifier = Modifier.fillMaxWidth())
-                TextField(value = editDiffCharter, onValueChange = { editDiffCharter = it }, label = "谱师", singleLine = true, modifier = Modifier.fillMaxWidth())
-                TextButton(
-                    text = if (editDiffPendingUri != null) "已选新谱面（点击更换）" else "导入/更换此难度谱面 (.json/.pez/.zip)",
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = { editDiffFilePicker.launch(arrayOf("*/*")) }
-                )
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (totalDiffs > 1) {
                         TextButton(
@@ -1534,28 +1615,42 @@ fun PhigrosChapterDetailScreen(
     WindowDialog(
         show = showAddDiffDialog && chart != null,
         title = "添加新难度",
-        summary = "最多支持 4 个难度（EZ / HD / IN / AT），可为新难度指定独立的谱面文件。",
+        summary = "最多支持 4 个难度（EZ / HD / IN / AT）。",
+        insideMargin = detailInsideMargin,
         onDismissRequest = { showAddDiffDialog = false }
     ) {
         if (chart != null) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("EZ", "HD", "IN", "AT").forEach { lbl ->
-                        TextButton(
-                            text = lbl,
-                            colors = if (addDiffLabel == lbl) ButtonDefaults.textButtonColorsPrimary() else ButtonDefaults.textButtonColors(),
-                            modifier = Modifier.weight(1f),
-                            onClick = { addDiffLabel = lbl }
-                        )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = detailDialogMaxH),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("EZ", "HD", "IN", "AT").forEach { lbl ->
+                            TextButton(
+                                text = lbl,
+                                colors = if (addDiffLabel == lbl) ButtonDefaults.textButtonColorsPrimary() else ButtonDefaults.textButtonColors(),
+                                modifier = Modifier.weight(1f),
+                                onClick = { addDiffLabel = lbl }
+                            )
+                        }
                     }
+                    TextField(value = addDiffValueText, onValueChange = { addDiffValueText = it }, label = "定数（如 16.2）", singleLine = true, modifier = Modifier.fillMaxWidth())
+                    TextField(value = addDiffCharter, onValueChange = { addDiffCharter = it }, label = "谱师", singleLine = true, modifier = Modifier.fillMaxWidth())
+                    TextButton(
+                        text = if (addDiffPendingUri != null) "已选谱面文件（点击更换）" else "选择谱面文件 (.json/.pez/.zip，可选)",
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = { addDiffFilePicker.launch(arrayOf("*/*")) }
+                    )
                 }
-                TextField(value = addDiffValueText, onValueChange = { addDiffValueText = it }, label = "定数（如 16.2）", singleLine = true, modifier = Modifier.fillMaxWidth())
-                TextField(value = addDiffCharter, onValueChange = { addDiffCharter = it }, label = "谱师", singleLine = true, modifier = Modifier.fillMaxWidth())
-                TextButton(
-                    text = if (addDiffPendingUri != null) "已选谱面文件（点击更换）" else "选择谱面文件 (.json/.pez/.zip，可选)",
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = { addDiffFilePicker.launch(arrayOf("*/*")) }
-                )
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     TextButton(text = "取消", modifier = Modifier.weight(1f), onClick = { showAddDiffDialog = false })
                     TextButton(
