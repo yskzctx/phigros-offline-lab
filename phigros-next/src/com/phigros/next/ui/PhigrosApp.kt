@@ -264,7 +264,7 @@ fun PhigrosApp() {
                         )
                         PhigrosRoute.About -> AboutGradientScreen(
                             appName = if (Store.EMBEDDED_OFFLINE_MODE) "Phigros 离线版" else "Phigros Next",
-                            versionText = if (Store.EMBEDDED_OFFLINE_MODE) "v2.0.5 · 4.2.0 (163)" else "v1.0.5 · 4.1.0/4.2.0",
+                            versionText = if (Store.EMBEDDED_OFFLINE_MODE) "v2.0.6 · 4.2.0 (163)" else "v1.0.6 · 4.1.0/4.2.0",
                             tagline = if (Store.EMBEDDED_OFFLINE_MODE) "独立离线修改版 · MIUIX 液态玻璃架构" else "独立模块控制端 · MIUIX 液态玻璃架构",
                             accentStart = Color(0xFF7B2D78),
                             accentEnd = Color(0xFF4B6AD4),
@@ -278,7 +278,7 @@ fun PhigrosApp() {
                                     onClick = { openExternalUrlOrCopy(context, "https://github.com/yskzctx/phigros-next", "项目仓库地址") }
                                 ),
                                 AboutItemSpec(
-                                    title = "v2.0.5 版本更新说明",
+                                    title = "v2.0.6 版本更新说明",
                                     summary = "查看当前版本与历史版本的全部功能与改动",
                                     onClick = { showChangelogDialog = true }
                                 ),
@@ -444,7 +444,7 @@ fun PhigrosApp() {
         WindowDialog(
             show = showChangelogDialog,
             title = "Phigros 离线版 版本更新说明",
-            summary = "当前版本：离线版 v2.0.5 (Build 164) · Phigros 4.2.0 (Build 163)",
+            summary = "当前版本：离线版 v2.0.6 (Build 165) · Phigros 4.2.0 (Build 163)",
             insideMargin = dialogInsideMargin,
             onDismissRequest = { showChangelogDialog = false }
         ) {
@@ -461,6 +461,17 @@ fun PhigrosApp() {
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    Text(
+                        "v2.0.6",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MiuixTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        "• 自动游玩改为真实触摸代打：引擎只决定手指何时落下，Perfect/Good/Bad 的判定、命中特效、长条拖尾、命中音效与 Early/Late 计数全部由游戏按真实时钟自己算出来，不再改写关卡时钟、不再强制改判。\n• 修复全 AP 也会出现 Bad：以前 Bad 是引擎直接调用 bad_original() 造出来的，与是否按早无关；现在只有真的在 Good 窗口之外按下才会判成 Bad。\n• 修复判定与特效不一致：命中粒子与长条拖尾的颜色由游戏自身产生，不会再出现「分数不是 AP、画面却是 AP」的矛盾。\n• 自定义判定规则改为「按早/按晚落到对应判定带」：16 条区段与特定音符规则照旧，改规则即时生效。",
+                        fontSize = 13.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    )
                     Text(
                         "v2.0.5",
                         fontSize = 15.sp,
@@ -662,7 +673,7 @@ private fun PhigrosMainShell(
 
     val targetPkg = if (Store.EMBEDDED_OFFLINE_MODE) context.packageName else PHIGROS_PKG
     val targetState = remember { SystemDiagnostics.inspectTarget(context, targetPkg, PHIGROS_CODE) }
-    val deviceInfo = remember { SystemDiagnostics.collectDeviceInfo(if (Store.EMBEDDED_OFFLINE_MODE) "v2.0.5 (Build 164; Phigros 4.2.0 · 163)" else "v1.0.5 (Build 6; Phigros 4.1.0/4.2.0)") }
+    val deviceInfo = remember { SystemDiagnostics.collectDeviceInfo(if (Store.EMBEDDED_OFFLINE_MODE) "v2.0.6 (Build 165; Phigros 4.2.0 · 163)" else "v1.0.6 (Build 7; Phigros 4.1.0/4.2.0)") }
 
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { PHIGROS_TABS.size })
     val pagerSpring = remember { spring<Float>(dampingRatio = 0.86f, stiffness = 360f) }

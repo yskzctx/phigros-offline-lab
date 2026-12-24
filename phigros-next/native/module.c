@@ -5,7 +5,10 @@
  * - Verifies all 9 audited 4.1.0 prologues before writing a single byte.
  * - Uses a single shared executable trampoline page and rolls back cleanly on any error.
  * - Zero allocations, zero locks, relaxed atomic fast-path check on every judgment.
- * - Does not synthesize touches and does not patch the game APK.
+ * - Autoplay schedules real finger-down events: it only decides WHEN the touch
+ *   lands, and the game's own Judge then computes Perfect/Good/Bad from the real
+ *   level clock. No clock rewrite, no forced judgement, no synthesised score.
+ * - Does not patch the game APK.
  */
 #define _GNU_SOURCE
 #include <jni.h>

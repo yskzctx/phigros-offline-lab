@@ -1,8 +1,18 @@
-# Phigros 离线直装修改版 · v2.0.5（4.2.0 arm64）
+# Phigros 离线直装修改版 · v2.0.6（4.2.0 arm64）
 
 面向 **Phigros 4.2.0（Build 163, `arm64-v8a`）** 的**免 Root、独立共存离线直装修改版**。采用与 [Phigros Next](https://github.com/yskzctx/phigros-next) 同源的 MIUIX 液态玻璃控制端与原生 ARM64 Hook 引擎，内嵌进独立包名 `com.PigeonGames.Phigros.offline`，断网隔离运行且不覆盖官服本地存档。
 
 ---
+
+## v2.0.6 更新内容
+
+- **自动游玩引擎重写为「真实触摸代打」**：引擎不再自己造判定，只决定**手指何时落下**。判定由游戏自己的 `ClickControl.Judge` / `DragControl.Judge` / `FlickControl.Judge` / `HoldControl.Judge` 用**真实关卡时钟**完成，命中粒子、长条拖尾、命中音效、Early/Late 计数与分数全部由游戏产生，四者不可能再互相矛盾。
+- **修复「全 AP 却出现 Bad」**：旧引擎在 `perfect_hook` 里直接调用 `bad_original()`，Bad 与「是否按早」毫无关系。现在只有手指真的落在 Good 窗口之外才会判成 Bad——这正是正常游玩里 Bad 的唯一来源。
+- **彻底移除时钟篡改与强制改判**：删掉关卡时钟（`progress+0x90`）写入与强制改判通路；判定窗口直接取自游戏的 `PerfectTimeRange` / `GoodTimeRange` / `BadTimeRange`。
+- **自定义判定规则改为「落点」而非「改判」**：16 条区段 / 特定音符规则照旧，语义变为「让手指按早或按晚到对应判定带」，`Miss` 规则完全不按、由游戏自然判 Miss。
+- **版本对齐**：About、设备诊断与游戏内状态栏统一显示离线版 `v2.0.6 (Build 165)`，并单独标注目标游戏 `Phigros 4.2.0 (Build 163)`。
+
+> 说明：与模块版 v1.0.6 同源，native 引擎完全一致；无真机可测环境（`adb` 无连接设备），行为验证以反汇编核对与逻辑推演为准。
 
 ## v2.0.5 更新内容
 

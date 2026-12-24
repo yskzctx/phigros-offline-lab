@@ -791,7 +791,7 @@ public final class InGameMenuHost {
         topBar.addView(brand);
 
         TextView verBadge = new TextView(act);
-        verBadge.setText("4.2.0 · 离线版 2.0.5");
+        verBadge.setText("4.2.0 · 离线版 2.0.6");
         verBadge.setTextColor(InGameMenuWidgets.TEXT_SEC);
         verBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
         verBadge.setBackground(InGameMenuWidgets.roundRect(act, InGameMenuWidgets.BG_PILL, 0, 8));
@@ -2022,7 +2022,7 @@ public final class InGameMenuHost {
         // 2x2 Status Grid
         LinearLayout r1 = new LinearLayout(act);
         r1.setOrientation(LinearLayout.HORIZONTAL);
-        final TextView engineVal = addStatusCardInRow(act, r1, "引擎 4.2.0 · 离线版 2.0.5",
+        final TextView engineVal = addStatusCardInRow(act, r1, "引擎 4.2.0 · 离线版 2.0.6",
                 ready ? "● 已就绪 (Hooks Active)" : "● 未就绪",
                 ready ? InGameMenuWidgets.GREEN : InGameMenuWidgets.RED, true, null, null);
         final TextView guardVal = addStatusCardInRow(act, r1, "判定保护累计触发",
